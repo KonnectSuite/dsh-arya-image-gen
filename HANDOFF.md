@@ -1,4 +1,10 @@
-# Arya Image Gen — Handoff Notes (2026-11-22 ~02:05 UTC)
+# Arya Image Gen — Handoff Notes (2026-12-04)
+
+> **Current distribution: GitHub main, no npm publish.** The shipped payload is
+> committed, installs use `github:KonnectSuite/dsh-arya-image-gen`, updates are
+> remove-and-reinstall, and `pnpm release <x.y.z>` tags a GitHub Release. The npm
+> versions up to 0.20.2 and the sections below that describe them are history; the
+> central market card stays frozen at 0.20.2.
 
 Repo: `C:\Users\KNPhu\AryaCode\KonnectSuite\dsh-arya-image-gen` (git `main`). The public-docs
 overhaul is the commit whose subject ends `(v0.20.0)` — `67a28b6` — followed by the fixture and
@@ -7,14 +13,11 @@ the 0.20.2 release commit that carries this file. Before this work HEAD was
 `d1739da5a92e97e2b44ee4a74e30bb804bb08823` (2026-11-09); the only tag in the repository before
 today is `v0.19.1`.
 
-Bundle: `@aryacode/dsh-arya-image-gen` **0.20.2, published to npm on 2026-11-22**. 0.20.0 went up
-first, 0.20.1 replaced it for packaging reasons (`docs/releases/v0.20.1.md`), and 0.20.2 exists
-because the archive carried the pre-rewrite README and npm renders the package page from the
-copy inside the tarball (`docs/releases/v0.20.2.md`) — no runtime code changed. The archive is
-1.7 MB over 84 files. npm now serves the **scoped** name; the unscoped `dsh-arya-image-gen` still
-serves 0.19.2 and below and is deprecated in place, never unpublished. `v0.20.2` is tagged and has
-a GitHub Release; the market catalogue lists the scoped entry alone. The registry's own publish
-time is the authority for dates, not this file.
+Bundle: `@aryacode/dsh-arya-image-gen` **0.20.2**. 0.20.2 was the last npm release
+(2026-11-22); since 2026-12-04 the install artifact is the committed payload on
+`main` and a release is a git tag. The package name is unchanged. The `v0.20.2`
+tag and its GitHub Release still exist, and the market catalogue's card stays
+frozen at 0.20.2 — it does not see later main commits.
 
 ## Goal (evolution)
 
@@ -77,25 +80,18 @@ else in this file is lead-authored and reviewed.
   "what lives where" table, and a "not part of the plugin" list.
 - `docs/releases/v0.20.0.md` ✅ new long-form note: why the scoped name, what moves and what does
   not (with line refs), the release command, the docs inventory, the known gaps.
-- `index.json` (root, 90 lines) ✅ new: one entry. It was committed with the name kept **unscoped**
-  `dsh-arya-image-gen` — a scoped entry listing another package's versions would be a lie — with
-  28 stable versions, real `publishTimestamp` values and per-version `engines`
-  (0.11.0 predates the declaration, so it carries none), newest `0.19.2`
-  (`1794242093` = 2026-11-09T16:34:53Z), `icon: "icon.svg"`.
-  `scripts/sync-market-index.mjs` has since flipped that entry to `package.json`'s name, so the
-  listing now reads `@aryacode/dsh-arya-image-gen` and carries only the versions npm serves under
-  it — 0.20.0 `1795310393`, 0.20.1 `1795310617` and 0.20.2 `1795312326`, all `engines.dsh >=0.1.7 <1`.
-  The pre-rename rows left with the old package name and stay installable by it. Never hand-edit the
-  version list.
-- `scripts/sync-market-index.mjs` ✅ new: rebuilds that file from the **registry packument over
-  HTTPS** (`https://registry.npmjs.org/<name>`, scoped name keeps its slash), refuses an answer
-  with no `time`/`versions` or with an array-shaped `versions`, skips prereleases and the
-  `0.0.0-stage` placeholder, sorts ascending by publish time, `--dry-run`, `--check` (exit 1 on
-  drift). It read `npm view <name> --json` first and that was wrong: the CLI answers with an
-  array-wrapped abbreviated summary whose `versions` is a flat list of version strings and whose
-  per-version manifests are dropped, so the publish-time lookup hit an array index and the script
-  died on `npm has no publish time for @aryacode/dsh-arya-image-gen@0` — and `engines.dsh` per
-  version was never in that document to begin with.
+- `index.json` and `scripts/sync-market-index.mjs` ⛔ **deleted 2026-12-04.** The
+  repository no longer self-hosts a plugin index: the npm-fed listing advertised
+  an install path that no longer exists, and the central market card is frozen at
+  0.20.2. The install contract is `main`; see the migration section below.
+- `scripts/release-git.mjs` ✅ new 2026-12-04: the tag-only release path. It
+  preflights a clean `main`, a new version with a changelog section, and an unused
+  local and remote tag; runs typecheck, tests, build and pack check; commits the
+  shipped `lib/` subset (only `lib/types/**/*.d.ts`, never maps or tsc `.js`),
+  tags `v<version>`, pushes the tag then `main`, packs the tarball, and creates
+  the GitHub Release with the tarball and sha256. It never calls `npm publish`.
+- `package.json` ⚙️ `prepare` removed and `release` added: a `github:` install
+  uses the committed payload, so there is no build-on-install step.
 - `icon.svg` ✅ new 64×64 mark in the family palette (dark rounded square, picture frame, pink
   dot, mountain, teal baseline) — the same convention as `dsh-arya-computer-use/icon.svg`, not
   the brand-kit mascot. Wired through `package.json` `exports["./icon"]` + `files`, with **no**
@@ -107,24 +103,19 @@ else in this file is lead-authored and reviewed.
 - `CONTRIBUTING.md` ✅ rewritten: the five commands, a tree map, "rules that actually bite",
   review expectations. The claim that the market check runs in CI was removed — it does not,
   because the scoped package is not on npm yet and `--check` would fail today.
-- `AGENTS.md` ✅ rewritten to ten rules (+ CHANGELOG-in-the-same-commit, + root `index.json` is
-  generated, + public surfaces say what it is, + English-only is a known gap) and a Releasing
-  section that documents `release-plugin.mjs --dir`, the clean-tree rule, `--no-github`, and
-  "a rename is a release".
-- `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}` +
-  `.github/PULL_REQUEST_TEMPLATE.md` ✅ new (subagent-written, lead-reviewed). The feature
-  template's "this fork / upstream / removed renderer" framing was rewritten to state the shape
-  of the plugin instead (rule 9). `bug_report.yml` asks for the dumped config layer and gates a
-  no-secrets checkbox; its "Settings → Arya Image Gen → Connection" wording matches the real
-  card sections, which are **Connection / Server / Workflows / Workspace**
-  (`src/client/index.tsx:1254,1273,1335,1401`).
-- `.github/workflows/release.yml` ✅ new (108 lines, subagent-written, lead-reviewed): a pushed
-  `v*` tag is checked against `package.json` **and** against the newest `## X.Y.Z` heading in
-  `CHANGELOG.md`, that section is cut into the release body, and `gh release create --verify-tag
-  --latest` (or `edit --latest` on a re-run) publishes it. `permissions: contents: write`, no
-  `id-token`, no npm publish — publishing stays with `release-plugin.mjs`.
-- `.github/workflows/ci.yml` unchanged (matrix ubuntu+windows, node 24, pnpm 11.7.0, install →
-  typecheck → test → build → pack:check → test:package).
+- `AGENTS.md` ✅ rewritten 2026-12-04 to ten rules for git-main distribution:
+  payload committed, maps/targets ignored, CI stale-lib guard, `pnpm release`
+  tag-only, no market/index step, plus the existing renderer/preset/public-surface/
+  English-only rules. The Releasing section no longer mentions npm.
+- `.github/workflows/release.yml` ✅ (108 lines): a pushed `v*` tag is checked
+  against `package.json` **and** the newest `## X.Y.Z` heading in `CHANGELOG.md`,
+  that section is cut into the release body, and `gh release create --verify-tag
+  --latest` (or `edit --latest` on a re-run) publishes it. `permissions: contents:
+  write`, no `id-token`, no npm publish. `scripts/release-git.mjs` attaches the
+  tarball and sha256; the workflow covers a hand-pushed tag.
+- `.github/workflows/ci.yml` ⚙️ matrix ubuntu+windows, node 24, pnpm 11.7.0,
+  install → typecheck → test → build → **Ubuntu-only `git diff --exit-code -- lib`**
+  → pack:check → test:package.
 - Deleted: `docs/arya-catalog.workflow.yml`, `scripts/upsert-arya-catalog.mjs`,
   `docs/market/index.json` (stale: it still said `0.15.0`), and the zero-byte tracked `Connection`
   file. The first two described a publishing path that contradicts the real one — the market
@@ -137,6 +128,20 @@ else in this file is lead-authored and reviewed.
   `ARYA_IMAGE_TOOLSET_MODULE`, `tests/agent-preset.spec.ts:65`,
   `scripts/check-package.mjs:37,52`, `scripts/fixtures/package-settings.mjs:16,27,36`,
   seven `@module` doc tags, `skills/install-arya-image-gen/SKILL.md`.
+
+## Distribution migration (2026-12-04)
+
+- `pnpm run typecheck` → clean.
+- `pnpm test` → 41 files passed, 1 skipped; 343 tests passed, 1 skipped.
+- `pnpm run build` → clean; regenerated the committed payload.
+- `pnpm run pack:check` → clean; 173 files, 6.4 MB tarball.
+- `pnpm run test:package` → **fails** on the pre-existing stale
+  `scripts/fixtures/package-settings.mjs` (AbortError while booting the packed
+  fixture). It is the documented known rough edge, not a regression from the
+  distribution change.
+- Not yet measured: install on Dev AryaCode from `main`, then remove+reinstall
+  after a new commit and confirm the profile lockfile moves from the first
+  main commit to the second. Record that pair here when done.
 
 ## Done & verified (this tree, this session)
 

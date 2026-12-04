@@ -1,6 +1,10 @@
 # Changelog
 
-All published versions of Arya Image Gen, newest first. Long-form release notes for every version live in [`docs/releases/`](docs/releases/); the date in each heading is that version's npm publish date (UTC) from the registry packument, except 0.8.6, which predates npm publishing. A version that is committed and versioned but not yet on npm says so in its heading instead of carrying a date.
+All versions of Arya Image Gen, newest first. From 0.20.3 the install artifact is a git tag on `main`; the versions up to 0.20.2 were npm releases and are kept as history, dated by their npm publish time (UTC). Long-form release notes live in [`docs/releases/`](docs/releases/).
+
+## [Unreleased]
+
+**Changed — distribution moved from npm to GitHub main.** The shipped payload (`lib/index.js`, `lib/client.js`, `lib/agent-toolset.js`, `lib/types/**/*.d.ts`) is committed, `prepare` is gone, and a `github:KonnectSuite/dsh-arya-image-gen` install needs no build. Updates are remove-and-reinstall; the generic **Update** action only reads the npm registry. `scripts/release-git.mjs` is now the release path: it bumps, tests, builds, commits the payload, tags `v<version>`, pushes, and creates a GitHub Release with a tarball and sha256 — no `npm publish`. The root `index.json` and `scripts/sync-market-index.mjs` are deleted; the central market card stays frozen at 0.20.2. CI fails on a stale committed `lib/`, and `test:package` still hits the pre-existing stale settings fixture.
 
 ## 0.20.2 — 2026-11-22
 

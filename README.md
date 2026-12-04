@@ -9,7 +9,7 @@
 <p><b>In-chat generation · AI creative canvas · Studio batch creation · workflow comparison · prompt inspiration · gallery · built-in ComfyUI server control</b></p>
 
 <p>
-  <a href="https://www.npmjs.com/package/@aryacode/dsh-arya-image-gen"><img src="https://img.shields.io/npm/v/@aryacode/dsh-arya-image-gen?style=flat-square&label=npm" alt="npm version" /></a>
+  <a href="https://github.com/KonnectSuite/dsh-arya-image-gen/releases"><img src="https://img.shields.io/github/v/release/KonnectSuite/dsh-arya-image-gen?style=flat-square&label=release" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-f5c542?style=flat-square" alt="License: Apache-2.0" /></a>
   <img src="https://img.shields.io/badge/provider-ComfyUI-8b5cf6?style=flat-square" alt="Provider: ComfyUI" />
   <img src="https://img.shields.io/badge/host-DSH%200.1.7%20%E2%80%93%200.x-2f6f4f?style=flat-square" alt="Host: DeepSeek Harness 0.1.7 to below 1.0" />
@@ -33,9 +33,9 @@
 
 Arya Image Gen gives a DSH web profile the whole image loop in one place: generate and edit images from chat, sketch and iterate on an infinite canvas, batch-create in a Studio workbench, run one prompt across several workflows and compare the results, keep a local gallery, and start, stop or restart the ComfyUI server it talks to. It talks to exactly one thing — a ComfyUI server you run. There is no API key, no cloud provider, no subscription sign-in and no second image backend in this plugin.
 
-It installs into **any DeepSeek Harness web profile**. AryaCode is a rebranded DeepSeek Harness, so the same package drops into an AryaCode build and into an upstream DSH build alike; nothing here is AryaCode-only, and the same install command, the same settings page and the same plugin-market index work on both.
+It installs into **any DeepSeek Harness web profile**. AryaCode is a rebranded DeepSeek Harness, so the same package drops into an AryaCode build and into an upstream DSH build alike; nothing here is AryaCode-only, and the same install command and the same settings page work on both.
 
-Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-image-gen/releases) · [`CHANGELOG.md`](CHANGELOG.md) (every version, newest first) · npm package [`@aryacode/dsh-arya-image-gen`](https://www.npmjs.com/package/@aryacode/dsh-arya-image-gen) (0.20.0 and newer; 0.19.2 and older sit under the retired name [`dsh-arya-image-gen`](https://www.npmjs.com/package/dsh-arya-image-gen)).
+Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-image-gen/releases) · [`CHANGELOG.md`](CHANGELOG.md) (every version, newest first) · source `github:KonnectSuite/dsh-arya-image-gen` (main). Published npm versions up to 0.20.2 remain readable, but npm is no longer the install path.
 
 ---
 
@@ -47,49 +47,42 @@ Releases: [GitHub Releases](https://github.com/KonnectSuite/dsh-arya-image-gen/r
 | A ComfyUI server | Reachable **from the DSH host**, not from your browser. Default endpoint `http://127.0.0.1:8188`. No ComfyUI yet? [`docs/install-comfyui.md`](docs/install-comfyui.md) covers the desktop app, the Windows portable builds, `comfy-cli` and a manual install. |
 | Enough VRAM for the shipped workflows | The preconfigured Qwen Image 2.1 pack wants a real GPU: 24 GB is comfortable, 8–24 GB makes still images fine, under 8 GB expect out-of-memory on these graphs — use a smaller model or a hosted ComfyUI instead. |
 | No credentials | Nothing to authenticate. ComfyUI on a local endpoint needs no key, and this plugin has no credential store, no key field and no sign-in. |
-| Node.js, only to build from source | `^22.19.0 \|\| >=24.0.0`, with pnpm `11.7.0`. Installing from npm or from an index needs no Node on your side beyond what DSH itself runs on. |
+| Node.js, only to build from source | `^22.19.0 \|\| >=24.0.0`, with pnpm `11.7.0`. Installing from GitHub needs no Node on your side beyond what DSH itself runs on. |
 
 The plugin opens no listening port of its own. It is a client of the ComfyUI port you point it at (8188 by default), and it registers HTTP routes on the DSH host's own port for its settings health, progress and server-control endpoints.
 
 ## Install
 
-### From npm — works on every DeepSeek Harness
+### From GitHub main — the normal route
 
-The package is `@aryacode/dsh-arya-image-gen`, and that is what npm serves today
-(newest 0.20.1):
+The repository is the artifact. `main` carries the built plugin (the `lib/` payload is committed), so this install needs no build step, no registry lookup and no approval prompt:
 
 ```bash
-dsh plugin --profile web add @aryacode/dsh-arya-image-gen
+dsh plugin --profile web add github:KonnectSuite/dsh-arya-image-gen
 ```
 
-Then restart that profile. The plugin lands as a layer in the profile's config; confirm it with:
+Then restart that profile. The manager records the dependency as the bare `github:` spec; confirm the layer is mounted with:
 
 ```bash
 dsh --profile web --dump-config | grep -n "dsh-image-gen"
 ```
 
-You should see the `@aryacode/dsh-arya-image-gen` layer and its `image-gen` row with the config under it. That line is the proof the row is mounted; if it is missing, the install did not reach the profile you are running.
+You should see the `@aryacode/dsh-arya-image-gen` layer and its `image-gen` row. That line is the proof the row is mounted; if it is missing, the install did not reach the profile you are running, or the package is not listed in that profile's `dsh.profile.bundles` — add the package name there and restart.
 
-**0.20.0 renamed the package, and it is a rename, not a rewrite.** Up to 0.19.2
-the bundle was published as the unscoped `dsh-arya-image-gen`; from 0.20.0 it is
-`@aryacode/dsh-arya-image-gen`. Nothing about the running plugin moved: the
-bundle id inside the package stays `dsh-image-gen`, so the settings namespace,
-your imported workflows and your gallery are read from the same place either
-way. If you installed under the old name, remove it
-(`dsh plugin --profile web remove dsh-arya-image-gen`), add the scoped one and
-restart. Install one name or the other, never both — two copies of the same
-bundle id in one profile is a broken install, not an upgrade. The old name stays
-on npm — 0.19.2 and below still install by it — but it is deprecated, and no
-0.20.x was ever published under it.
+**Updating** is remove plus install again. The generic **Update** action only understands registry installs, and a bare `github:` spec is resolved from the lockfile, so neither it nor `pnpm update` moves the plugin to a newer `main`:
+
+```bash
+dsh plugin --profile web remove @aryacode/dsh-arya-image-gen
+dsh plugin --profile web add github:KonnectSuite/dsh-arya-image-gen
+```
+
+To pin a reproducible commit — for an offline machine, or when you do not want `main` to move under you — use the tag form, `github:KonnectSuite/dsh-arya-image-gen#v0.20.2`, and replace the tag when you want the next release.
+
+The package name changed at 0.20.0. Up to 0.19.2 it was the unscoped `dsh-arya-image-gen`; install one name or the other, never both. The bundle id inside the package stays `dsh-image-gen`, so the settings namespace, imported workflows and gallery are unchanged.
 
 ### From the plugin market
 
-- **AryaCode:** open **Plugins → Arya Plugin Market**, find **Arya Image Gen**, install, restart. The market entry is kept in step with npm, so the version you get is the version npm serves. An install made under the pre-rename entry stays put: the catalogue declares `dsh-arya-image-gen` as a former name of this package, so the old install resolves to this one and updates in place.
-- **Any DSH host with plugin indexes (0.2.1 and later):** open **Plugins**, enable **Custom plugin indexes** under **Experimental plugins** if your build gates it, go to **Discover → Add index source** and enter
-  `https://cdn.jsdelivr.net/gh/KonnectSuite/dsh-arya-image-gen@latest/index.json`
-  then install **Arya Image Gen** from the listing and restart.
-
-An index source is a plain JSON file served from this repository, so it works even on a DSH build that has no curated market of its own.
+The central AryaCode market card is frozen at **0.20.2**, the last version published to npm. It still installs that version; it does not see later `main` commits. For anything newer, use the GitHub route above. The repository no longer serves a plugin-index file (`index.json`), and the card is not regenerated per commit.
 
 ### From a checkout — development
 
@@ -248,8 +241,9 @@ Removing the plugin never touches your ComfyUI installation, its models, or a sc
 | Progress stops updating mid-run, but the image still arrives | The proxy dropped the WebSocket upgrade. Nothing is broken: the panel falls back to elapsed time. Add `proxy_set_header Upgrade/Connection` at the proxy if you want live progress back. |
 | Images come out cropped or off-proportion at odd sizes | The active workflow has fixed `EmptyLatentImage` dimensions. Template it with `{{width}}`/`{{height}}`, or pick the `create (adjustable size)` workflow. |
 | The plugin is installed but nothing appears in chat or the sidebar | The layer is not in the profile you are running. Check `dsh --profile <profile> --dump-config` for this plugin's layer (`dsh-arya-image-gen`, or `@aryacode/dsh-arya-image-gen` from 0.20.0) and its `image-gen` row, then restart that profile — a running profile does not pick up a new layer on its own. |
-| `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED` while installing from a Git or directory spec | pnpm will not run a dependency's `prepare` build script without your say-so. Add the exact package key pnpm prints to the profile's `pnpm-workspace.yaml` allow list, then retry — installing from npm needs no allowance. |
-| The market listing does not show the newest version | The index is a static file; allow the CDN a few minutes, or install by package name. On AryaCode the catalogue reconciles against npm on its own. |
+| `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED` while installing from GitHub | The payload is committed, so this plugin has no `prepare` script and this should not happen. It means the profile is installing an older tag that still built on install; install `main` or a tag that carries the committed `lib/`. |
+| An update does not appear after a `git push` to `main` | The generic **Update** action only understands registry installs, and the lockfile pins the bare `github:` spec. Remove the package and install it again (see [Install](#install)); that is what re-resolves `main`. |
+| The market shows an older version than GitHub | The central card is frozen at 0.20.2, the last npm release. That is expected; the GitHub route above carries newer commits. |
 | The **Arya Image** preset is missing from the picker | The `Arya Image preset` setting is off, or the preset was edited in the Web editor and replaced its row list. Re-enable the setting and restart; an edited preset is not merged into by an update. |
 
 ## Development
@@ -267,13 +261,13 @@ pnpm test:package  # install the real tarball in a temp dir and boot it against 
 
 ## Releasing
 
-Publishing does not happen from CI. A version reaches a user when the maintainer runs, from the sibling `dsh-arya-market` checkout:
+Publishing is a git tag, not a registry upload. From a clean `main`, with the version already written into `CHANGELOG.md` under `## <version>`:
 
 ```bash
-node scripts/release-plugin.mjs --dir ../dsh-arya-image-gen
+pnpm release 0.20.3
 ```
 
-That publishes npm, refreshes this repository's `index.json` from the registry packument, commits and tags, and opens the GitHub Release from the matching `CHANGELOG.md` section. The four conditions it proves: npm serves the version, the market catalogue lists it, the catalogue's `releases[0].sha256` is the hash npm serves, and `check-catalogue-parity.mjs` exits 0. `.github/workflows/release.yml` only turns a tag into a GitHub Release whose body is that version's changelog section; it publishes nothing.
+`scripts/release-git.mjs` sets `package.json` to that version, runs typecheck, tests, the build and `pack:check`, commits the source and the rebuilt `lib/` payload, tags `v0.20.3`, pushes `main` and the tag, then attaches the packed tarball and its sha256 to a GitHub Release built from the changelog section. It never calls `npm publish` and never polls a registry. `.github/workflows/release.yml` turns the pushed tag into the same GitHub Release if the script did not create it.
 
 ## FAQ
 
@@ -283,7 +277,7 @@ That publishes npm, refreshes this repository's `index.json` from the registry p
 
 **Does it store API keys?** No. There is no credential store and no key field: ComfyUI needs none. The only secret the plugin can hold is a proxy token you choose to type into **Request headers**.
 
-**Why is the package named `@aryacode/dsh-arya-image-gen` now?** It was published unscoped as `dsh-arya-image-gen` up to 0.19.2. From 0.20.0 it carries the `@aryacode` scope, which is where the other Arya DSH plugins live, so the family installs and updates under one name. The old name stays on npm and is never pulled down, and both names refer to the same bundle id — your settings and gallery survive the switch.
+**Why is the package not on npm anymore?** The plugin moved to GitHub-main distribution: the built payload is committed to `main`, installs come from `github:KonnectSuite/dsh-arya-image-gen`, and a release is a git tag. npm still serves versions up to 0.20.2; those are historical, not the install path. The scoped name remains because the profile dependency and the plugin's own imports use it.
 
 **Where do the shipped workflow models come from?** The Qwen Image 2.1 graphs expect the Qwen Image 2.1 model files; [`docs/install-comfyui.md`](docs/install-comfyui.md) names each file and the folder it belongs in. Swap in your own workflows whenever you like — the plugin has no opinion about which graph you import.
 

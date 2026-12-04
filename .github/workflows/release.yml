@@ -1,15 +1,12 @@
 name: release
 
-# This repository publishes nothing from CI. A version reaches a user only when the
-# owner runs the market step from their own machine - `node
-# ../dsh-arya-market/scripts/release-plugin.mjs` publishes what is committed and then
-# proves the four conditions (npm serves the version, the market `catalog` branch
-# lists it, the entry's `releases[0].sha256` is the hash npm serves, and
-# `check-catalogue-parity.mjs` exits 0). None of that belongs in a CI job, and npm
-# trusted publishing is bound to one repository and one workflow, which is not this
-# one, so there is no publish step here and no `id-token` permission. A tag only
-# becomes a GitHub Release whose body is that version's section of CHANGELOG.md, and
-# that needs no secret: the repository token is enough.
+# A pushed `v*` tag becomes a GitHub Release whose body is that version's section
+# of CHANGELOG.md. That is the whole release: `scripts/release-git.mjs` tags the
+# commit and attaches the tarball, and this workflow makes sure a release exists
+# even when the tag is pushed by hand. It publishes nothing to npm and needs no
+# `id-token`: the repository token is enough. The npm versions up to 0.20.2 are
+# historical; the install path is `github:KonnectSuite/dsh-arya-image-gen` on
+# `main`, and the central market card is frozen at the last npm version.
 on:
   push:
     tags: ['v*']

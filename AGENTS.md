@@ -3,8 +3,12 @@
 AryaCode fork of `shanliuling/dsh-image-gen`, reduced to a single provider: your
 local ComfyUI server. A DeepSeek Harness plugin - it installs into any DSH web
 profile, and AryaCode is one rebranded DSH build. `main`. Releases are versioned
-per commit (`v0.20.0` and counting). The npm package is
-`@aryacode/dsh-arya-image-gen` from 0.20.0; 0.19.2 and older are the unscoped
+per commit (`v0.20.0` and counting). Distribution is GitHub-main: the built
+payload (`lib/index.js`, `lib/client.js`, `lib/agent-toolset.js`,
+`lib/types/**/*.d.ts`) is committed, installs use
+`github:KonnectSuite/dsh-arya-image-gen`, and npm is no longer the install path.
+The package name stays `@aryacode/dsh-arya-image-gen` because the profile
+dependency and internal imports use it; 0.19.2 and older were the unscoped
 `dsh-arya-image-gen`. The plugin id, routes and settings namespace are
 `dsh-image-gen` / `image-gen` and do **not** follow the package name.
 
@@ -17,12 +21,13 @@ per commit (`v0.20.0` and counting). The npm package is
     pnpm run pack:check     # pnpm pack --dry-run
     pnpm run test:package   # node scripts/check-package.mjs
     pnpm run sync:workflows # docs/workflows/*.json -> src/generated/
-    node scripts/sync-market-index.mjs [--dry-run|--check]   # rewrite index.json
+    pnpm release <x.y.z>    # tag, push, GitHub Release; no npm publish
 
 `.github/workflows/ci.yml` runs typecheck, test, build, pack:check and
-test:package on ubuntu and windows, node 24, pnpm 11.7.0. The engine floor in
-`package.json` is `^22.19.0 || >=24.0.0`; `prepare` runs the build, so a bare
-`pnpm install` builds too.
+test:package on ubuntu and windows, node 24, pnpm 11.7.0, and on Ubuntu it also
+fails when the committed `lib/` is stale after a build. The engine floor in
+`package.json` is `^22.19.0 || >=24.0.0`. There is no `prepare` script: the
+shipped payload is committed, so a `github:` install needs no build.
 
 ## Rules
 
@@ -36,21 +41,22 @@ test:package on ubuntu and windows, node 24, pnpm 11.7.0. The engine floor in
    assume a change in one reaches the other.
 3. **`docs/image-room-spec.md` is deliberately gitignored** - a working draft,
    not part of the plugin. Do not commit it.
-4. **Generated output stays out of git**: `dsh-arya-image-gen/` (the plugin's
-   write target), `arya-comfyui-workflows.zip`, `lib/`, `*.tgz`, `launch-dev.cmd`,
-   `banner-build/` and the dev logs are all ignored. Keep them ignored.
+4. **The shipped payload is committed; everything else generated stays out.**
+   `lib/index.js`, `lib/client.js`, `lib/agent-toolset.js` and
+   `lib/types/**/*.d.ts` are tracked deliberately, so a `github:` install needs
+   no build. Source maps (`lib/*.map`), the plugin's write target
+   `dsh-arya-image-gen/`, `arya-comfyui-workflows.zip`, `*.tgz`, `launch-dev.cmd`,
+   `banner-build/` and the dev logs stay ignored.
 5. **Conventional commits with the version in the subject.** `fix:` / `feat:` /
    `chore:` ending in `(vX.Y.Z)`, with the bump in the same commit. Release
    notes live under `docs/releases/`, and the matching `## X.Y.Z` section in
-   `CHANGELOG.md` lands in the same commit: `release-plugin.mjs` reads that
-   section for the release notes and `release.yml` cuts the GitHub Release from it.
-6. **`index.json` at the repository root is the public index listing, and it is
-   generated.** Users add it as an index source through jsDelivr, so a stale file
-   is worse than none - the host shows `releases[0]` as the newest thing that
-   exists. Regenerate it with `node scripts/sync-market-index.mjs` as part of a
-   release (the market release step commits it: `git add index.json` is
-   hard-coded to the root path). Never hand-edit its version list, and keep it
-   out of `package.json` `files`: it is a repo artifact, not packed.
+   `CHANGELOG.md` lands in the same commit: `release-git.mjs` reads that section
+   for the GitHub Release and `release.yml` cuts the same section if it runs.
+6. **`main` is the artifact.** A commit that changes `src/` rebuilds and commits
+   the shipped `lib/` subset in the same commit; CI's Ubuntu job fails when
+   `git diff --exit-code -- lib` is dirty after `pnpm build`. Never commit source
+   maps. The central market card is frozen at the last npm version (0.20.2) and
+   is not a distribution path.
 7. **No HTML/SVG renderer.** `render_html`, `render_svg`,
    `list_render_templates`, the render route, the Chromium driver and the Studio
    Render tab were removed on purpose (v0.19.0): a model with its own HTML and
@@ -90,32 +96,27 @@ test:package on ubuntu and windows, node 24, pnpm 11.7.0. The engine floor in
 
 ## Releasing
 
-A version bump is not a release. Four things have to be true before an update
-reaches a user: `npm view <name>@<version> version` prints it, the market
-`catalog` branch lists it, the entry's `releases[0].sha256` is the hash npm
-serves, and `check-catalogue-parity.mjs` exits 0. One command does all four,
-from the market checkout's tooling:
+A version bump is not a release, and a release is a git tag, not an npm upload.
+From a clean `main`, with the version already under `## <version>` in
+`CHANGELOG.md` and a note under `docs/releases/`:
 
-    node ../dsh-arya-market/scripts/release-plugin.mjs --dir ../dsh-arya-image-gen
+    pnpm release 0.20.3
 
-It regenerates `index.json`, commits it, tags the commit and pushes, then
-proves those conditions. A hot-copy into a profile's `node_modules` is a debug
-aid, never a release: no other machine and no update check can see it.
-Publishing a version without cataloguing it is the worst state - the market
-answers from `releases[0]`, so every user is told they are up to date on a
-release that exists. Ask the owner once for the exact version; never hand-edit
-`data/arya-plugins.json`.
+`scripts/release-git.mjs` sets `package.json`, runs typecheck, tests, build and
+pack check, commits the source plus the rebuilt `lib/` payload, tags `v0.20.3`,
+pushes `main` and the tag, and attaches the packed tarball and sha256 to the
+GitHub Release. `.github/workflows/release.yml` creates or edits the same
+release from the changelog section if it wins the race.
 
 Before running it: the bump, the `CHANGELOG.md` section, the note under
 `docs/releases/` and `(vX.Y.Z)` in the commit subject all land together (rule
-5), and the tree must be clean - a release is reproducible from a commit.
-`.github/workflows/release.yml` turns the pushed tag into a GitHub Release
-whose body is that version's `CHANGELOG.md` section; if `gh` is reachable from
-your own machine, pass `--no-github` to `release-plugin.mjs` so the workflow
-owns the release body and the changelog stays the single source.
+5), and the tree must be clean - a release is reproducible from a commit. The
+central market catalogue is not updated for a git tag; its card stays at the
+last npm version (0.20.2), and the README says so. Never hand-edit
+`data/arya-plugins.json`. A hot-copy into a profile's `node_modules` is a debug
+aid, never a release: no other machine and no update check can see it.
 
 A rename is a release, not an edit: the package name, `cordis.patch.yml`, the
-`tsdown.config.ts` bundle ids, `ARYA_IMAGE_TOOLSET_MODULE`, the packaging
-fixture and the index listing move in one commit, the old name is deprecated in
-place (`npm deprecate <old> "renamed to <new>"`) and never unpublished, and the
-docs state which name npm actually serves today.
+`tsdown.config.ts` bundle ids, `ARYA_IMAGE_TOOLSET_MODULE` and the packaging
+fixture move in one commit, the old name is deprecated in place and never
+unpublished, and the docs state which name the install path actually uses.

@@ -139,9 +139,13 @@ else in this file is lead-authored and reviewed.
   `scripts/fixtures/package-settings.mjs` (AbortError while booting the packed
   fixture). It is the documented known rough edge, not a regression from the
   distribution change.
-- Not yet measured: install on Dev AryaCode from `main`, then remove+reinstall
-  after a new commit and confirm the profile lockfile moves from the first
-  main commit to the second. Record that pair here when done.
+- Dev AryaCode install (2026-12-04): a fresh `ghmain-img` profile ran
+  `dsh plugin --profile ghmain-img add github:KonnectSuite/dsh-arya-image-gen`.
+  The dependency stayed the bare `github:` spec, the lockfile resolved
+  `https://codeload.github.com/KonnectSuite/dsh-arya-image-gen/tar.gz/3fac389fd8aa8cf055091b9d4c181b80a57c8f16`
+  (`3fac389`, `main` at install time), and `--dump-config` composed the
+  `image-gen` row. The update check is the same remove/add pair after the next
+  commit; its lockfile commit is recorded below.
 
 ## Done & verified (this tree, this session)
 

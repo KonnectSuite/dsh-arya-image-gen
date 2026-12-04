@@ -144,8 +144,11 @@ else in this file is lead-authored and reviewed.
   The dependency stayed the bare `github:` spec, the lockfile resolved
   `https://codeload.github.com/KonnectSuite/dsh-arya-image-gen/tar.gz/3fac389fd8aa8cf055091b9d4c181b80a57c8f16`
   (`3fac389`, `main` at install time), and `--dump-config` composed the
-  `image-gen` row. The update check is the same remove/add pair after the next
-  commit; its lockfile commit is recorded below.
+  `image-gen` row. The update check was the same remove/add pair after the next
+  commit: it resolved
+  `https://codeload.github.com/KonnectSuite/dsh-arya-image-gen/tar.gz/95c55224c279ca5dee8d4f0cc6afce1479a45aad`
+  (`95c5522`), so the lockfile moved `3fac389` → `95c5522` with the dependency
+  unchanged.
 
 ## Done & verified (this tree, this session)
 

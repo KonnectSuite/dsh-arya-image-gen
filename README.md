@@ -1,6 +1,6 @@
 # Arya Image Gen
 
-[![Version](https://img.shields.io/badge/version-0.20.2-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.20.3-informational.svg)](CHANGELOG.md)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-f5c542.svg)](LICENSE)
 ![ComfyUI](https://img.shields.io/badge/provider-ComfyUI-8b5cf6.svg)
 ![DSH 0.3.0-rc.2](https://img.shields.io/badge/DSH-0.3.0--rc.2-6b4fbb.svg)
@@ -61,7 +61,7 @@ More previews are in `docs/assets/readme/`.
 
 1. Open **Plugins -> Installed** and install a plugin from a Git spec.
 2. Enter `github:KonnectSuite/dsh-arya-image-gen` (default branch) or pin a release tag:
-   `github:KonnectSuite/dsh-arya-image-gen#v0.20.2`.
+   `github:KonnectSuite/dsh-arya-image-gen#v0.20.3`.
 3. Confirm the install and restart AryaCode if the Plugins page asks.
 
 ### Not from npm

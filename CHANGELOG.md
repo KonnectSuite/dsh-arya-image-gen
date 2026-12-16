@@ -4,7 +4,25 @@ All versions of Arya Image Gen, newest first. From 0.20.3 the install artifact i
 
 ## [Unreleased]
 
+## 0.20.3 — 2026-12-16
+
 **Changed — distribution moved from npm to GitHub main.** The shipped payload (`lib/index.js`, `lib/client.js`, `lib/agent-toolset.js`, `lib/types/**/*.d.ts`) is committed, `prepare` is gone, and a `github:KonnectSuite/dsh-arya-image-gen` install needs no build. Updates are remove-and-reinstall; the generic **Update** action only reads the npm registry. `scripts/release-git.mjs` is now the release path: it bumps, tests, builds, commits the payload, tags `v<version>`, pushes, and creates a GitHub Release with a tarball and sha256 — no `npm publish`. The root `index.json` and `scripts/sync-market-index.mjs` are deleted; the central market card stays frozen at 0.20.2. CI fails on a stale committed `lib/`, and `test:package` still hits the pre-existing stale settings fixture.
+
+**Fixed - `react-dom` comes from the host.** `tsdown.config.ts` externalizes `react-dom` and
+`react-dom/client` alongside `react` and `react/jsx-runtime`, which is exactly the module set the
+0.3.0 `dsh-client-ui-react` row publishes. Until now tldraw's bundled `react-dom@18.3.1` was
+inlined into `lib/client.js` and ran against the host's React 19.3.1, dying at module top level on
+`Cannot read properties of undefined (reading 'ReactCurrentBatchConfig')` - the red sync banner on
+the Plugins page. Dev dependencies moved to React 19.3.1 (`@types/react` 19, peer
+`react >=18.2.0 <20`), three React-19 type alignments landed in `src/client/index.tsx`, and `lib/`
+is rebuilt from that: the shipped bundle is 335 KB smaller and carries no react-dom copy.
+
+**Changed - AryaCode 0.3.0-rc.2 compatibility.** `engines.dsh` and `dsh.engines.dsh` now read
+`>=0.1.7 <1 || ^0.3.0-rc.2`.
+
+**Changed - README standard shape.** README.md covers what it does, screenshots, requirements,
+install from the plugin index or the Git spec, usage, configuration and development. No generation,
+canvas or workflow behaviour changed.
 
 ## 0.20.2 — 2026-11-22
 

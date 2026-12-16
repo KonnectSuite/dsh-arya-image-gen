@@ -1,4 +1,5 @@
 import './tl/css-supports-shim.js';
+import { type JSX } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import { type SettingsScopeSnapshot } from './settings-state.js';
 export type { SettingsScopeSnapshot } from './settings-state.js';
@@ -106,8 +107,8 @@ export declare function GenerationDock(props: {
     locale?: LocaleService;
 }): JSX.Element | null;
 /** Keep the legacy Tool row for old DSH and hand modern results to the independent Chat node. */
-export declare function GeneratedImageCard(props: ImageCardProps): import("react").JSX.Element;
+export declare function GeneratedImageCard(props: ImageCardProps): JSX.Element;
 /** Suppress the folded duplicate on modern hosts; render every image on legacy hosts. */
-export declare function GeneratedImagesCard(props: ImageCardProps): import("react").JSX.Element;
+export declare function GeneratedImagesCard(props: ImageCardProps): JSX.Element;
 /** Render modern image artifacts as final conversation output instead of Tool process content. */
-export declare function PromotedImageResultNode(props: ImageResultNodeProps): import("react").JSX.Element;
+export declare function PromotedImageResultNode(props: ImageResultNodeProps): JSX.Element;

@@ -1,7 +1,7 @@
 // Must stay the first import: it shims CSS.supports before tldraw's
 // module-scope environment probe runs (#40); see css-supports-shim.ts.
 import './tl/css-supports-shim.js'
-import { useCallback, useEffect, useMemo, useState, useRef, type ChangeEvent, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef, type ChangeEvent, type FormEvent, type JSX } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { fetchSettingsHealth, settingsState, type SettingsScopeSnapshot, type SettingsState } from './settings-state.js'
@@ -1640,7 +1640,7 @@ function ImageResultCard({
   const [regeneratePrompt, setRegeneratePrompt] = useState('')
   const [regenerateError, setRegenerateError] = useState<string>()
   const [isRegenerating, setIsRegenerating] = useState(false)
-  const regenerateControllerRef = useRef<AbortController>()
+  const regenerateControllerRef = useRef<AbortController | undefined>(undefined)
   const regenerateTextareaRef = useRef<HTMLTextAreaElement>(null)
   const lang = usePluginLanguage(locale)
 
@@ -1716,7 +1716,7 @@ function ImageResultCard({
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, [previewOpen])
 
-  const currentUrlRef = useRef<string | undefined>()
+  const currentUrlRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     return () => {

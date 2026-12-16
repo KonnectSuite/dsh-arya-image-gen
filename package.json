@@ -51,7 +51,7 @@
             "patch": "./cordis.patch.yml"
         },
         "engines": {
-            "dsh": ">=0.1.7 <1"
+            "dsh": ">=0.1.7 <1 || ^0.3.0-rc.2"
         },
         "client": {
             "inject": [
@@ -78,7 +78,7 @@
     },
     "engines": {
         "node": "^22.19.0 || >=24.0.0",
-        "dsh": ">=0.1.7 <1"
+        "dsh": ">=0.1.7 <1 || ^0.3.0-rc.2"
     },
     "license": "Apache-2.0",
     "keywords": [

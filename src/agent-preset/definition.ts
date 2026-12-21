@@ -27,7 +27,7 @@
  *
  * @module @aryacode/dsh-arya-image-gen/agent-preset/definition
  */
-import { IMAGE_TOOL_NAME_LIST } from '../shared.js'
+import { IMAGE_LOADER_TOOL_NAME, IMAGE_TOOL_NAME_LIST } from '../shared.js'
 import { ARYA_IMAGE_PERSONA } from './persona.js'
 
 /** The preset id sessions record in their header. */
@@ -105,7 +105,7 @@ export function coreToolNames(platform: string): readonly string[] {
  * @returns the global tool names the mask keeps.
  */
 export function agentPresetAllowList(platform: string): string[] {
-  return [...IMAGE_TOOL_NAME_LIST, ...coreToolNames(platform)]
+  return [...IMAGE_TOOL_NAME_LIST, IMAGE_LOADER_TOOL_NAME, ...coreToolNames(platform)]
 }
 
 /**

@@ -8,9 +8,8 @@
  * registered when no canvas is connected — their answers then tell the model
  * to ask the user to open the workbench instead of failing silently.
  */
-import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { CanvasMirror, CanvasMirrorEntry, CanvasSelectionImage } from './canvas-state.js'
 import { findReferenceImages } from './reference-image.js'
 import type { ReferenceImageAgent, ResolvedReferenceImage } from './reference-image.js'
@@ -32,9 +31,14 @@ export interface CanvasToolsDeps {
   persistSelectionImage(image: CanvasSelectionImage): Promise<ImageAttachmentRef>
 }
 
-/** Register the canvas tools on a context that owns a canvas mirror. */
-export function registerCanvasTools(ctx: Context, mirror: CanvasMirror, deps: CanvasToolsDeps): void {
-  ctx.tools.register(defineTool({
+/** Minimal registration sink the canvas tools write into (the deferred image tool registry). */
+export interface CanvasToolRegistry {
+  register(tool: ToolDefinition): () => void
+}
+
+/** Register the canvas tools into the deferred image tool registry that owns a canvas mirror. */
+export function registerCanvasTools(target: CanvasToolRegistry, mirror: CanvasMirror, deps: CanvasToolsDeps): void {
+  target.register(defineTool({
     name: IMAGE_TOOL_NAMES.canvasState,
     description: 'Inspect the current state of the image-gen workbench infinite canvas: what shapes are on it (generated images, hand-drawn strokes, text notes) and what is currently selected. Use whenever the user refers to "the canvas", something they drew or placed there, or a selection, and before view_canvas or edit_image with source=canvas_selection.',
     parameters: {},
@@ -62,7 +66,7 @@ export function registerCanvasTools(ctx: Context, mirror: CanvasMirror, deps: Ca
     },
   }))
 
-  ctx.tools.register(defineTool({
+  target.register(defineTool({
     name: IMAGE_TOOL_NAMES.viewCanvas,
     description: 'View the current selection on the image-gen workbench infinite canvas as an image (a screenshot the canvas pushed for its selection: hand-drawn sketches, annotated images, or any selected shapes). Call it after canvas_state confirms a selection exists. When nothing is selected, ask the user to select the shapes first. The image becomes part of the conversation, so you can reason about it directly.',
     parameters: {},

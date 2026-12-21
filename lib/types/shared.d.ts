@@ -49,6 +49,16 @@ export declare const IMAGE_TOOL_NAMES: {
 };
 /** Every image tool name, in registration order. */
 export declare const IMAGE_TOOL_NAME_LIST: readonly string[];
+/** Name of the always-visible loader tool that admits the deferred image tools. */
+export declare const IMAGE_LOADER_TOOL_NAME = "image_tools";
+/** Image tools that stay registered for every session without calling the loader. */
+export declare const IMAGE_ANCHOR_TOOL_NAMES: readonly string[];
+/** Image tools admitted per Agent by image_tools, an image skill, or a resumed header. */
+export declare const IMAGE_GATED_TOOL_NAMES: readonly string[];
+/** Skill names whose successful load admits the gated image tools. */
+export declare const IMAGE_ACTIVATION_SKILLS: readonly string[];
+/** One-line summaries used by the image_tools catalogue and description (each under 160 chars). */
+export declare const IMAGE_GATED_TOOL_SUMMARIES: Readonly<Record<string, string>>;
 /** Coarse model-facing kind of one shape on the workbench infinite canvas. */
 export type CanvasNodeKind = 'image' | 'draw' | 'text' | 'note' | 'geo' | 'arrow' | 'frame' | 'other';
 /** Every accepted canvas node kind, for validating untrusted pushes. */
@@ -325,6 +335,7 @@ export interface StudioGenerateResponse extends StudioGeneratedItem {
 /** Default endpoints and base URLs. */
 export declare const DEFAULT_COMFYUI_BASE_URL = "http://127.0.0.1:8188";
 export declare const DEFAULT_COMFYUI_TIMEOUT_MS = 300000;
+export declare const DEFAULT_COMFYUI_START_TIMEOUT_MS = 180000;
 export declare const DEFAULT_COMFYUI_WORKFLOW_LABEL = "API workflow";
 export declare const MAX_COMFYUI_WORKFLOW_BYTES: number;
 /**

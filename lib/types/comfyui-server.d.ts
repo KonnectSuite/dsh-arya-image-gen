@@ -22,10 +22,17 @@ export declare class ComfyUIServerManager {
     private warn;
     private childPid;
     private busy;
+    private starting;
     private readonly logDir;
     constructor(deps: () => ComfyUIServerConfig, warn: (message: string) => void);
     private portOf;
-    start(): Promise<ComfyUIServerStatus>;
+    /**
+     * Start the local server and wait up to `timeoutMs` for it to answer.
+     * Concurrent callers share one in-flight start, so two prompts in one batch
+     * never spawn two servers; once it settles a later call may retry.
+     */
+    start(timeoutMs?: number): Promise<ComfyUIServerStatus>;
+    private startOnce;
     stop(): Promise<ComfyUIServerStatus>;
     restart(): Promise<ComfyUIServerStatus>;
     status(): Promise<ComfyUIServerStatus>;

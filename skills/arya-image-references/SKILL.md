@@ -11,6 +11,10 @@ image than a paragraph, and it stops the model from inventing the details it
 cannot know - the exact badge layout on a car, which way a landmark's arches
 run, the specific shade of a brand's green.
 
+If `import_reference_image` or `edit_image` is not in your tool list yet, call
+`image_tools` (no arguments) first: they are loaded on demand and become
+callable in your next message.
+
 ## When a reference is worth it
 
 | the request | reference? |

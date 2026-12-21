@@ -7,6 +7,7 @@ import {
   DEFAULT_COMFYUI_EXTRA_ARGS,
   DEFAULT_COMFYUI_PYTHON_EXE,
   DEFAULT_COMFYUI_SERVER_DIR,
+  DEFAULT_COMFYUI_START_TIMEOUT_MS,
   DEFAULT_COMFYUI_TASK_NAME,
   DEFAULT_COMFYUI_TIMEOUT_MS,
   DEFAULT_COMFYUI_WORKFLOW_LABEL,
@@ -25,6 +26,7 @@ export {
   DEFAULT_COMFYUI_EXTRA_ARGS,
   DEFAULT_COMFYUI_PYTHON_EXE,
   DEFAULT_COMFYUI_SERVER_DIR,
+  DEFAULT_COMFYUI_START_TIMEOUT_MS,
   DEFAULT_COMFYUI_TIMEOUT_MS,
   DEFAULT_COMFYUI_WORKFLOW_LABEL,
   IMAGE_PROVIDERS,
@@ -65,6 +67,10 @@ export interface Config {
   comfyuiExtraArgs?: string
   /** Launch the ComfyUI server automatically when the plugin boots and it is down. */
   comfyuiAutoStart?: boolean
+  /** Start a down local ComfyUI server on the first generate/edit call (single-flight, bounded). */
+  comfyuiStartOnUse?: boolean
+  /** Bound, in milliseconds, on waiting for an on-use ComfyUI start. */
+  comfyuiStartTimeoutMs?: number
   /** How Start/Stop reach this machine's ComfyUI. */
   comfyuiLaunchMode?: 'auto' | 'scheduled-task' | 'process'
   /** Task Scheduler task the plugin runs and ends when using the scheduled-task launch. */
@@ -117,6 +123,8 @@ export const Config = z.object({
   comfyuiServerDir: volatile(z.string().default(DEFAULT_COMFYUI_SERVER_DIR)),
   comfyuiExtraArgs: volatile(z.string().default(DEFAULT_COMFYUI_EXTRA_ARGS)),
   comfyuiAutoStart: volatile(z.boolean().default(false)),
+  comfyuiStartOnUse: volatile(z.boolean().default(true)),
+  comfyuiStartTimeoutMs: volatile(z.number().min(1_000).max(600_000).default(DEFAULT_COMFYUI_START_TIMEOUT_MS)),
   /** How Start/Stop reach this machine's ComfyUI: a scheduled task, a spawned python, or auto. */
   comfyuiLaunchMode: volatile(z.union([z.const('auto'), z.const('scheduled-task'), z.const('process')]).default('auto')),
   /** Task Scheduler name to run/end when the launch mode is the scheduled task. */

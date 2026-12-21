@@ -42,6 +42,7 @@ try {
       '@deepseek-ai/dsh-settings': '0.2.0-rc.2',
       'schemastery-legacy': 'npm:@deepseek-ai/schemastery@3.18.2',
       react: '18.3.1',
+      'react-dom': '18.3.1',
       'react-test-renderer': '18.3.1',
     },
   }, null, 2))

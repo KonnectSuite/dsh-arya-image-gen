@@ -62,12 +62,13 @@ const DOWN = {
 }
 const UP = { ...DOWN, up: true, version: '0.3.40', device: 'cuda:0 (NVIDIA GeForce RTX 4090)' }
 let serverPayload = { status: DOWN }
-let routes, registeredRoutes, registeredTools, serverRequests
+let routes, registeredRoutes, registeredTools, includedRegistry, serverRequests
 
 async function start() {
   routes = new Map()
   registeredRoutes = new Set()
   registeredTools = new Set()
+  includedRegistry = undefined
   serverRequests = []
   return boot('test', join(profileDir, 'cordis.yml'), readProfilePatches('test', profile), ctx => {
     ctx.provide('profileContext', profile)
@@ -75,7 +76,12 @@ async function start() {
     // Only the image transport and the ComfyUI process manager are inert. The
     // Loader, ConfigEditor and Settings services, schema resolution, tool
     // registration, route registration, disk writes and restart are real.
-    ctx.provide('tools', { register: tool => { registeredTools.add(tool.name); return () => registeredTools.delete(tool.name) } })
+    ctx.provide('tools', {
+      register: tool => { registeredTools.add(tool.name); return () => registeredTools.delete(tool.name) },
+      include: registry => { includedRegistry = registry; return () => { includedRegistry = undefined } },
+      getAll: scope => [...(includedRegistry?.getAll(scope) ?? [])],
+      get: (name, scope) => includedRegistry?.get(name, scope),
+    })
     ctx.provide('credentials', { resolve: async () => undefined })
     ctx.provide('attachments', { imageLimits: { maxImageBytes: 10_000_000, mediaTypes: ['image/png'] } })
     ctx.provide('webServer', { register: route => {
@@ -184,12 +190,16 @@ let ctx
 try {
   ctx = await start()
   assert.deepEqual(health(ctx), { settings: 'live', liveSchema: !legacy })
-  // The renamed tarball must still register the routes the client calls and the
-  // eight model-facing tools; the Arya Image preset reads the same names.
+  // The renamed tarball must still register the routes the client calls and all
+  // eight model-facing tools: generate_image and image_tools are always exposed,
+  // the other seven live in the included per-Agent registry that image_tools admits.
+  // The Arya Image preset reads the same names.
   for (const path of [SERVER_ROUTE, '/plugins/dsh-image-gen/settings-health', '/plugins/dsh-image-gen/studio', '/plugins/dsh-image-gen/canvas-state']) {
     assert.ok(registeredRoutes.has(path), `The installed plugin did not register ${path}`)
   }
-  assert.deepEqual([...registeredTools].sort(), ['canvas_state', 'edit_image', 'find_inspiration', 'generate_image', 'generate_images', 'import_reference_image', 'list_workflows', 'view_canvas'].sort())
+  assert.deepEqual([...registeredTools].sort(), ['generate_image', 'image_tools'].sort())
+  assert.ok(includedRegistry, 'The installed plugin must include its deferred image tool registry')
+  assert.deepEqual(includedRegistry.getAll().map(tool => tool.name).sort(), ['canvas_state', 'edit_image', 'find_inspiration', 'generate_images', 'import_reference_image', 'list_workflows', 'view_canvas'].sort())
 
   const form = await card(ctx)
   for (const section of ['Connection', 'Server', 'Workflows', 'Workspace']) {

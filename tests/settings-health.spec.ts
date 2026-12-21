@@ -6,7 +6,9 @@ function harness(settings?: object) {
   const routes: Array<{ path: string; handler: (...args: any[]) => unknown }> = []
   const warn = vi.fn()
   const ctx = {
-    tools: { register: vi.fn() },
+    tools: { register: vi.fn(), include: vi.fn(() => () => {}), getAll: vi.fn(() => []), get: vi.fn(() => undefined) },
+    on: vi.fn(() => () => {}),
+    get: vi.fn(() => undefined),
     effect: (setup: () => unknown) => setup(),
     // Stand-in for the cordis mount point the preset registration uses; this
     // harness provides no preset registry, so the mount registers nothing.

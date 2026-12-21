@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { COMFYUI_LAUNCH_MODES, DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_TASK_NAME, comfyUIEndpointURL, isLocalComfyUIEndpoint, type ComfyUILaunchMode, type ComfyUIServerStatus } from './shared.js'
+import { COMFYUI_LAUNCH_MODES, DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_START_TIMEOUT_MS, DEFAULT_COMFYUI_TASK_NAME, comfyUIEndpointURL, isLocalComfyUIEndpoint, type ComfyUILaunchMode, type ComfyUIServerStatus } from './shared.js'
 import { parseComfyUIExtraArgs } from './config.js'
 import { parseComfyUIHeaders } from './shared.js'
 
@@ -48,7 +48,6 @@ export function comfyUIServerConfigOf(config: {
 }
 
 const STATS_TIMEOUT_MS = 5_000
-const START_TIMEOUT_MS = 180_000
 const STOP_TIMEOUT_MS = 30_000
 const POLL_MS = 2_000
 
@@ -70,6 +69,7 @@ interface ServerProbe {
 export class ComfyUIServerManager {
   private childPid: number | undefined
   private busy = false
+  private starting: Promise<ComfyUIServerStatus> | undefined
   private readonly logDir = path.join(os.tmpdir(), 'dsh-image-gen-comfyui')
 
   constructor(private deps: () => ComfyUIServerConfig, private warn: (message: string) => void) {}
@@ -83,8 +83,22 @@ export class ComfyUIServerManager {
     }
   }
 
-  async start(): Promise<ComfyUIServerStatus> {
-    this.assertNotBusy()
+  /**
+   * Start the local server and wait up to `timeoutMs` for it to answer.
+   * Concurrent callers share one in-flight start, so two prompts in one batch
+   * never spawn two servers; once it settles a later call may retry.
+   */
+  start(timeoutMs = DEFAULT_COMFYUI_START_TIMEOUT_MS): Promise<ComfyUIServerStatus> {
+    if (this.starting !== undefined) return this.starting
+    if (this.busy) return Promise.reject(new Error('A ComfyUI server action is already running; try again when it finishes.'))
+    const attempt = this.startOnce(timeoutMs)
+    this.starting = attempt
+    const clear = (): void => { if (this.starting === attempt) this.starting = undefined }
+    attempt.then(clear, clear)
+    return attempt
+  }
+
+  private async startOnce(timeoutMs: number): Promise<ComfyUIServerStatus> {
     if (!isLocalComfyUIEndpoint(this.deps().baseURL)) throw new Error('Start is available only for a ComfyUI server on this machine. The configured endpoint is remote — start it there instead.')
     this.busy = true
     try {
@@ -108,7 +122,7 @@ export class ComfyUIServerManager {
           failure = runScheduledTask('run', name)
         }
         if (failure !== undefined) throw new Error(`Could not start scheduled task "${name}": ${failure}. Create it in Task Scheduler, or switch Launch method to "Python process (main.py)" and set the interpreter and ComfyUI directory.`)
-        return await this.waitUntilUp()
+        return await this.waitUntilUp(this.deps().baseURL, timeoutMs)
       }
       if (plan.launch === 'external') {
         throw new Error(`${plan.hint} Nothing to start automatically.`)
@@ -131,7 +145,7 @@ export class ComfyUIServerManager {
         fs.closeSync(outFd)
         fs.closeSync(errFd)
       }
-      return await this.waitUntilUp(baseURL)
+      return await this.waitUntilUp(baseURL, timeoutMs)
     } finally {
       this.busy = false
     }
@@ -210,8 +224,8 @@ export class ComfyUIServerManager {
   }
 
   /** Poll /system_stats until the server answers, or fail with the log tail. */
-  private async waitUntilUp(baseURL = this.deps().baseURL): Promise<ComfyUIServerStatus> {
-    const deadline = Date.now() + START_TIMEOUT_MS
+  private async waitUntilUp(baseURL = this.deps().baseURL, timeoutMs = DEFAULT_COMFYUI_START_TIMEOUT_MS): Promise<ComfyUIServerStatus> {
+    const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       await delay(POLL_MS)
       if ((await this.probe()).up) return await this.status()
@@ -221,7 +235,7 @@ export class ComfyUIServerManager {
     const taskNote = this.launchPlan().launch === 'scheduled-task' && task?.state !== undefined
       ? ` Task "${this.deps().taskName}" reads ${task.state}.`
       : ''
-    throw new Error(`ComfyUI did not answer on ${baseURL} within ${String(Math.round(START_TIMEOUT_MS / 1000))} s.${taskNote}${tail.length > 0 ? ` Last output:\n${tail}` : ''}`)
+    throw new Error(`ComfyUI did not answer on ${baseURL} within ${String(Math.round(timeoutMs / 1000))} s.${taskNote}${tail.length > 0 ? ` Last output:\n${tail}` : ''}`)
   }
 
   /** Wait (bounded) for the scheduled task to stop reporting Running. */

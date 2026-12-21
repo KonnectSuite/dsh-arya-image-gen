@@ -5,6 +5,11 @@ description: Choose the right ComfyUI workflow in Arya Image Gen instead of inhe
 
 # Choosing a workflow
 
+If `edit_image`, `generate_images`, `list_workflows`, `find_inspiration`,
+`import_reference_image`, `canvas_state` or `view_canvas` is not in your tool
+list yet, call `image_tools` (no arguments) first: they are loaded on demand
+and become callable in your next message. `generate_image` is always available.
+
 **ComfyUI is the only route.** Use `generate_image`, `generate_images` and
 `edit_image` for every image request. The plugin has no HTML or SVG rasterizer:
 when a request is really a layout job — exact, legible text, tables, a poster

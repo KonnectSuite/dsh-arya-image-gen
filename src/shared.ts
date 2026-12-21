@@ -59,6 +59,29 @@ export const IMAGE_TOOL_NAMES = {
 /** Every image tool name, in registration order. */
 export const IMAGE_TOOL_NAME_LIST: readonly string[] = Object.values(IMAGE_TOOL_NAMES)
 
+/** Name of the always-visible loader tool that admits the deferred image tools. */
+export const IMAGE_LOADER_TOOL_NAME = 'image_tools'
+
+/** Image tools that stay registered for every session without calling the loader. */
+export const IMAGE_ANCHOR_TOOL_NAMES: readonly string[] = [IMAGE_TOOL_NAMES.generateImage]
+
+/** Image tools admitted per Agent by image_tools, an image skill, or a resumed header. */
+export const IMAGE_GATED_TOOL_NAMES: readonly string[] = IMAGE_TOOL_NAME_LIST.filter(name => !IMAGE_ANCHOR_TOOL_NAMES.includes(name))
+
+/** Skill names whose successful load admits the gated image tools. */
+export const IMAGE_ACTIVATION_SKILLS: readonly string[] = ['arya-image-workflows', 'arya-image-references']
+
+/** One-line summaries used by the image_tools catalogue and description (each under 160 chars). */
+export const IMAGE_GATED_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
+  generate_images: 'Generate several images in one call, one per prompt, in order (batches, variations, sets).',
+  edit_image: 'Edit, combine, or restyle an existing image (attached, workspace file, or canvas selection).',
+  find_inspiration: 'Search bundled inspiration libraries for ready-made image prompts, styles and layouts.',
+  import_reference_image: 'Download a public reference image into the workspace for edit_image to use.',
+  list_workflows: 'List the configured ComfyUI workflows, their role, adjustable parameters and default.',
+  canvas_state: 'Inspect the image-gen workbench canvas: shapes present and what is selected.',
+  view_canvas: 'View the current workbench canvas selection as an image.',
+}
+
 /** Coarse model-facing kind of one shape on the workbench infinite canvas. */
 export type CanvasNodeKind = 'image' | 'draw' | 'text' | 'note' | 'geo' | 'arrow' | 'frame' | 'other'
 
@@ -378,6 +401,7 @@ export interface StudioGenerateResponse extends StudioGeneratedItem {
 /** Default endpoints and base URLs. */
 export const DEFAULT_COMFYUI_BASE_URL = 'http://127.0.0.1:8188'
 export const DEFAULT_COMFYUI_TIMEOUT_MS = 300_000
+export const DEFAULT_COMFYUI_START_TIMEOUT_MS = 180_000
 export const DEFAULT_COMFYUI_WORKFLOW_LABEL = 'API workflow'
 export const MAX_COMFYUI_WORKFLOW_BYTES = 5 * 1024 * 1024
 

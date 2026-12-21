@@ -8,8 +8,8 @@
  * registered when no canvas is connected — their answers then tell the model
  * to ask the user to open the workbench instead of failing silently.
  */
-import type { Context } from '@deepseek-ai/cordis';
 import type { ImageAttachmentRef, StoredImageAttachment } from '@deepseek-ai/dsh-attachment';
+import { type ToolDefinition } from '@deepseek-ai/dsh-tools';
 import type { CanvasMirror, CanvasSelectionImage } from './canvas-state.js';
 import type { ReferenceImageAgent, ResolvedReferenceImage } from './reference-image.js';
 /** The small attachment surface the canvas-selection resolver needs. */
@@ -26,8 +26,12 @@ export interface CanvasToolsDeps {
      */
     persistSelectionImage(image: CanvasSelectionImage): Promise<ImageAttachmentRef>;
 }
-/** Register the canvas tools on a context that owns a canvas mirror. */
-export declare function registerCanvasTools(ctx: Context, mirror: CanvasMirror, deps: CanvasToolsDeps): void;
+/** Minimal registration sink the canvas tools write into (the deferred image tool registry). */
+export interface CanvasToolRegistry {
+    register(tool: ToolDefinition): () => void;
+}
+/** Register the canvas tools into the deferred image tool registry that owns a canvas mirror. */
+export declare function registerCanvasTools(target: CanvasToolRegistry, mirror: CanvasMirror, deps: CanvasToolsDeps): void;
 /**
  * Resolve the mirrored canvas selection as an edit reference image for
  * edit_image's `canvas_selection` source. The screenshot comes straight from

@@ -3,19 +3,21 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { SettingsForms } from '@deepseek-ai/dsh-settings'
-import { defineTool, type ToolResult } from '@deepseek-ai/dsh-tools'
-import { Config, resolveProvider, selectWorkflowForRole, type ImageProvider } from './config.js'
+import { defineTool, type ToolDefinition, type ToolResult } from '@deepseek-ai/dsh-tools'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { Config, DEFAULT_COMFYUI_BASE_URL, resolveProvider, selectWorkflowForRole, type ImageProvider } from './config.js'
 import { CanvasMirror } from './canvas-state.js'
 import { serveCanvasState } from './canvas-state-route.js'
 import { serveCanvasAsset } from './canvas-asset-route.js'
 import { CANVAS_ASSET_ROUTE, COMFYUI_PROGRESS_ROUTE, COMFYUI_SERVER_ROUTE } from './shared.js'
 import { registerCanvasTools, resolveCanvasSelectionReferences } from './canvas-tools.js'
 import { comfyUIServerConfigOf, ComfyUIServerManager } from './comfyui-server.js'
+import { ComfyUIReadiness } from './comfyui-readiness.js'
 import { editComfyUIImage, generateComfyUIImage, type ComfyUIJobTimings } from './comfyui.js'
 import { IMAGE_ROUTE, DELETE_ROUTE, SAVE_WORKSPACE_ROUTE, imageAttachmentFromMeta, serveImage, serveDelete, serveSaveWorkspace } from './image-route.js'
 import { serveImport } from './import-route.js'
 import { type ResolvedReferenceImage, resolveReferenceImages } from './reference-image.js'
-import { CANVAS_STATE_ROUTE, CHECK_WORKFLOWS_ROUTE, IMAGE_GENERATION_NAMESPACE, IMAGE_TOOL_NAMES, IMPORT_ROUTE, INSPIRATION_ROUTE, STUDIO_ROUTE, describeWorkflowCatalog, isLocalComfyUIEndpoint, mergeComfyUIPrompt, progressJobIdForCall, resolveComfyUIWorkflows, type ComfyUIGenerationParams, type ComfyUIServerStatus } from './shared.js'
+import { CANVAS_STATE_ROUTE, CHECK_WORKFLOWS_ROUTE, DEFAULT_COMFYUI_START_TIMEOUT_MS, IMAGE_ACTIVATION_SKILLS, IMAGE_GATED_TOOL_NAMES, IMAGE_GATED_TOOL_SUMMARIES, IMAGE_GENERATION_NAMESPACE, IMAGE_LOADER_TOOL_NAME, IMAGE_TOOL_NAMES, IMPORT_ROUTE, INSPIRATION_ROUTE, STUDIO_ROUTE, describeWorkflowCatalog, isLocalComfyUIEndpoint, mergeComfyUIPrompt, progressJobIdForCall, resolveComfyUIWorkflows, type ComfyUIGenerationParams, type ComfyUIServerStatus } from './shared.js'
 import { createInspirationRoute } from './inspiration-route.js'
 import { BUNDLED_INSPIRATION_CATALOG, searchInspirationCases } from './inspiration.js'
 import { describeStudio, generateFromStudio } from './studio.js'
@@ -83,6 +85,48 @@ interface BatchGeneratedValue {
   failures: { index: number; prompt: string; error: string }[]
 }
 
+/** Result value of the image_tools loader. */
+interface ImageToolsLoaderValue {
+  status: 'ready' | 'already_loaded'
+  loaded: string[]
+  alreadyLoaded: string[]
+  callable: string[]
+  message: string
+}
+
+/** Catalogue lines for the on-demand image tools shown in the system prompt. */
+const IMAGE_TOOLS_CATALOGUE = [
+  '### On-demand image tools',
+  'generate_image is always available. Call image_tools (no arguments) to load these helpers, then call them in your next message:',
+  ...IMAGE_GATED_TOOL_NAMES.map(name => `- ${name}: ${IMAGE_GATED_TOOL_SUMMARIES[name] ?? ''}`),
+].join('\n')
+
+/** Resolve the loader request into an ordered, validated list of gated tool names. */
+function resolveImageToolRequest(requested: unknown): readonly string[] {
+  const valid = IMAGE_GATED_TOOL_NAMES.join(', ')
+  if (requested === undefined) return IMAGE_GATED_TOOL_NAMES
+  if (!Array.isArray(requested)) {
+    throw new Error(`image_tools: "tools" must be an array of tool names; valid names: ${valid}. Omit it to load all of them.`)
+  }
+  if (requested.length === 0) {
+    throw new Error(`image_tools: "tools" is empty; omit it to load all seven image tools, or pass names from: ${valid}.`)
+  }
+  const invalid = requested.filter(name => typeof name !== 'string')
+  if (invalid.length > 0) {
+    throw new Error(`image_tools: "tools" entries must be strings; valid names: ${valid}.`)
+  }
+  const names = requested as string[]
+  const unknown = names.filter(name => !IMAGE_GATED_TOOL_NAMES.includes(name))
+  if (unknown.length > 0) {
+    throw new Error(`image_tools does not offer ${unknown.map(name => `"${name}"`).join(', ')}; valid names: ${valid}. (generate_image is always loaded and needs no loader.)`)
+  }
+  return IMAGE_GATED_TOOL_NAMES.filter(name => names.includes(name))
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function apply(ctx: Context, config: Config = {}): void {
   // DSH 0.1.7 resolves every `.volatile()` schema field into a stable box
   // whose `.get()` returns the current snapshot, so a settings edit lands
@@ -108,6 +152,80 @@ export function apply(ctx: Context, config: Config = {}): void {
     () => comfyUIServerConfigOf(current()),
     message => ctx.logger.warn(`dsh-image-gen: ${message}`),
   )
+
+  // Deferred image tools: generate_image stays always registered as the
+  // natural-language anchor; the other seven live in an AgentToolRegistry and
+  // are admitted per Agent by image_tools, a successful image skill load, or a
+  // resumed request header (the host's own document tools use the same pattern).
+  const agentTools = new AgentToolRegistry()
+  type ImageAgentKey = Parameters<AgentToolRegistry['set']>[0]
+  const admittedTools = new WeakMap<object, Set<string>>()
+  const logInfo = (message: string): void => { ctx.logger?.info?.(message) }
+  const logWarn = (message: string): void => { ctx.logger?.warn?.(message) }
+  const logError = (message: string): void => { ctx.logger?.error?.(message) }
+
+  const registerDeferred = (tool: ToolDefinition): (() => void) =>
+    ctx.effect(() => agentTools.register(tool), `dsh-image-gen: deferred ${tool.name}`)
+
+  const sessionLabel = (agent: ImageAgentKey): string => {
+    try {
+      const id = (agent as unknown as { session?: { id?: unknown } }).session?.id
+      return typeof id === 'string' && id.length > 0 ? ` session=${id}` : ''
+    } catch { return '' }
+  }
+
+  /**
+   * Admit image tools for one Agent. Idempotent: names already admitted are
+   * reported back without touching the registry again.
+   */
+  const admitImageTools = (agent: ImageAgentKey, requested: readonly string[], trigger: string): { loaded: string[]; alreadyLoaded: string[]; admitted: string[] } => {
+    const previous = admittedTools.get(agent as unknown as object) ?? new Set<string>()
+    const loaded = requested.filter(name => !previous.has(name))
+    const alreadyLoaded = requested.filter(name => previous.has(name))
+    const admitted = IMAGE_GATED_TOOL_NAMES.filter(name => previous.has(name) || loaded.includes(name))
+    if (loaded.length > 0) {
+      try {
+        agentTools.set(agent, admitted)
+      } catch (error) {
+        logError(`dsh-image-gen: image tool admission failed: ${describeError(error)}`)
+        throw error
+      }
+      admittedTools.set(agent as unknown as object, new Set(admitted))
+      logInfo(`dsh-image-gen: image tools admitted: ${loaded.join(', ')} (trigger=${trigger}${sessionLabel(agent)})`)
+    }
+    return { loaded, alreadyLoaded, admitted }
+  }
+
+  const restoreImageTools = (agent: ImageAgentKey | undefined, trigger: string): void => {
+    if (agent === undefined) return
+    try {
+      const header = (agent as unknown as { session?: { requestHeader?: () => { tools?: unknown } | undefined } }).session?.requestHeader?.()
+      const headerTools: unknown = header?.tools
+      if (!Array.isArray(headerTools)) return
+      const present = headerTools.some(tool => typeof tool === 'object' && tool !== null
+        && 'name' in tool && typeof tool.name === 'string' && IMAGE_GATED_TOOL_NAMES.includes(tool.name))
+      if (present) admitImageTools(agent, IMAGE_GATED_TOOL_NAMES, trigger)
+    } catch (error) {
+      logError(`dsh-image-gen: could not restore image tools from the session header: ${describeError(error)}`)
+    }
+  }
+
+  const agentsService = (): { get?: (id: string) => ImageAgentKey | undefined; list?: () => readonly ImageAgentKey[] } | undefined => {
+    try {
+      return (ctx as unknown as { get?: (name: string) => unknown }).get?.('agents') as
+        { get?: (id: string) => ImageAgentKey | undefined; list?: () => readonly ImageAgentKey[] } | undefined
+    } catch { return undefined }
+  }
+
+  // Start-on-use: the first generate/edit call starts a down local ComfyUI
+  // once (single-flight, bounded), instead of failing with a raw connect error.
+  const comfyReadiness = new ComfyUIReadiness({
+    baseURL: () => current().comfyuiBaseURL?.trim() || DEFAULT_COMFYUI_BASE_URL,
+    startOnUse: () => current().comfyuiStartOnUse !== false,
+    timeoutMs: () => current().comfyuiStartTimeoutMs ?? DEFAULT_COMFYUI_START_TIMEOUT_MS,
+    control: serverManager,
+    log: (level, message) => { if (level === 'warn') logWarn(message); else logInfo(message) },
+  })
 
   const settingsHealth = installImageSettings(ctx, current(), {
     setSource: source => { current = () => plainConfig(source()) },
@@ -241,7 +359,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       text: () => canvasMirror.digest(),
     }), 'dsh-image-gen: canvas context')
   })
-  registerCanvasTools(ctx, canvasMirror, {
+  registerCanvasTools({ register: registerDeferred }, canvasMirror, {
     // Materialization hook: view_canvas persists a screenshot only when the
     // model actually views it. The content-addressed store dedupes repeat
     // views, and dead screenshots never reach the disk.
@@ -303,6 +421,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const args = cleanImageToolArgs(rawArgs)
     const active = resolveProvider(current())
     const workflow = selectWorkflowForRole(current(), 'text-to-image', args.workflow)
+    await comfyReadiness.ensureReady(exec.signal)
     const jobId = typeof exec.callId === 'string' && exec.callId.length > 0 ? progressJobIdForCall(exec.callId) : undefined
     if (jobId !== undefined) comfyProgress.ensure(jobId, { baseURL: active.baseURL, headers: active.headers, workflowJson: workflow.json })
     let generated: Awaited<ReturnType<typeof generateComfyUIImage>>
@@ -328,7 +447,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.tools.register(defineTool({
     name: IMAGE_TOOL_NAMES.generateImage,
-    description: 'Generate a new image with the configured local ComfyUI workflow. Use when the user asks to create or draw a new image; use edit_image instead when they want to change an existing image. Give a complete visual prompt including subject, composition, style, lighting, and any exact text that should appear. The workflow defines the output size; the optional workflow argument picks a configured workflow for this call only when the user asks for a specific one. A successful image is attached directly to the conversation and may also be saved under the session workspace. Do not call read, glob, or other tools to locate or verify the image.',
+    description: 'Generate a new image with the configured local ComfyUI workflow. Use when the user asks to create or draw a new image; use edit_image instead when they want to change an existing image (to edit an image or make variations, first load the helper tools with image_tools (no arguments), then call them in your next message). Give a complete visual prompt including subject, composition, style, lighting, and any exact text that should appear. The workflow defines the output size; the optional workflow argument picks a configured workflow for this call only when the user asks for a specific one. A successful image is attached directly to the conversation and may also be saved under the session workspace. Do not call read, glob, or other tools to locate or verify the image.',
     parameters: {
       prompt: { type: 'string', required: true, description: 'Complete description of the image to generate.' },
       workflow: { type: 'string', description: 'Optional name of the ComfyUI workflow to run; omit to use the active text-to-image workflow from settings.' },
@@ -345,6 +464,53 @@ export function apply(ctx: Context, config: Config = {}): void {
   }))
 
   ctx.tools.register(defineTool({
+    name: IMAGE_LOADER_TOOL_NAME,
+    description: 'Load the other image tools into this conversation: edit_image, generate_images, find_inspiration, import_reference_image, list_workflows, canvas_state and view_canvas. Call this first when the user asks to edit or restyle an existing image, make several images or variations, use a reference photo, list or pick a ComfyUI workflow, search inspiration prompts, or use the image-gen workbench canvas. generate_image is already available and needs no load. Loaded tools can be called in your next message, not in this same response.',
+    parameters: {
+      tools: { type: 'array', items: { type: 'string' }, description: 'Optional exact tool names to load; omit it to load all seven image helpers.' },
+    },
+    output: {
+      schema: {
+        type: 'object', additionalProperties: false, properties: {
+          status: { type: 'string', enum: ['ready', 'already_loaded'], required: true },
+          loaded: { type: 'array', items: { type: 'string' }, required: true },
+          alreadyLoaded: { type: 'array', items: { type: 'string' }, required: true },
+          callable: { type: 'array', items: { type: 'string' }, required: true },
+          message: { type: 'string', required: true },
+        },
+      },
+      render: (_args: unknown, value: ImageToolsLoaderValue) => [{ type: 'text' as const, text: value.message }],
+    },
+    guidance: {
+      section: 'dsh-image-gen:image-tools',
+      order: 'MCP_SERVERS',
+      text: IMAGE_TOOLS_CATALOGUE,
+    },
+    async execute(args, exec): Promise<ImageToolsLoaderValue> {
+      const agent = exec.agent as unknown as ImageAgentKey | undefined
+      if (agent === undefined) {
+        throw new Error('image_tools can only run inside a conversation session; it has no Agent to load tools for.')
+      }
+      let requested: readonly string[]
+      try {
+        requested = resolveImageToolRequest(args.tools)
+      } catch (error) {
+        logWarn(`dsh-image-gen: image_tools refused: ${describeError(error)}`)
+        throw error
+      }
+      const outcome = admitImageTools(agent, requested, 'loader')
+      const callable = outcome.admitted
+      const names = callable.join(', ')
+      const status = outcome.loaded.length > 0 ? 'ready' : 'already_loaded'
+      const message = outcome.loaded.length > 0
+        ? `READY: loaded ${String(outcome.loaded.length)} image tool${outcome.loaded.length === 1 ? '' : 's'} (${outcome.loaded.join(', ')}). Callable now: ${names}. Call them in your NEXT message — a tool loaded here cannot be called in this same response.`
+        : `Already loaded: ${names}. Call them in your NEXT message — a tool loaded here cannot be called in this same response.`
+      logInfo(`dsh-image-gen: image_tools loader request: loaded [${outcome.loaded.join(', ')}], already loaded [${outcome.alreadyLoaded.join(', ')}]${sessionLabel(agent)}`)
+      return { status, loaded: outcome.loaded, alreadyLoaded: outcome.alreadyLoaded, callable, message }
+    },
+  }))
+
+  registerDeferred(defineTool({
     name: IMAGE_TOOL_NAMES.generateImages,
     description: 'Generate several images in one call, one per prompt, in order. Use for batches, variations, or illustration sets; prefer generate_image for a single image. Every successful image is attached to the conversation and may be saved under the session workspace. Items generate sequentially; a failed item is reported in the failures list and does not abort the rest. The optional workflow argument applies to every item.',
     parameters: {
@@ -408,7 +574,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentResult: (_args, result) => imagePresentation(result),
   }))
 
-  ctx.tools.register(defineTool({
+  registerDeferred(defineTool({
     name: IMAGE_TOOL_NAMES.editImage,
     description: 'Edit, combine, or restyle an existing image with the configured local ComfyUI workflow. Images attached inline to the latest human message are already readable DSH attachments even when no workspace file exists. In that case, call edit_image immediately with prompt only; NEVER call read_image, glob, or shell to locate them, and NEVER invent @ paths. All inline images will be used in upload order. For specific older conversation images use source_attachment_id or source_attachment_ids; both canonical sha256: IDs and full bare SHA-256 digests are accepted. For files the user explicitly names in the workspace use source_path or source_paths. For what the user selected or drew on the image-gen workbench canvas (for example a hand-drawn sketch) use source=canvas_selection; canvas_state can verify a selection exists first. Provide exactly one selector field. Without a selector, images from the latest human message take priority; only when that message has no images does editing fall back to the newest conversation image. One call may carry several ordered references: a workflow that declares the {{images}} input uses every one of them in order (subject from image 1, room or scene from image 2, and so on), while a single-image workflow refuses extras and names the fix. When the user wants a person, character, or object from the reference images kept as the same identity, write short hard identity-preservation instructions (use the same subject from the references; do not redesign it or synthesize a similar-looking replacement; change only scene, clothing, pose, lighting, style, or composition) instead of long generic appearance descriptions, which make the model replace the subject with a synthesized lookalike.',
     parameters: {
@@ -461,6 +627,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       // prepareComfyUIWorkflow with a message that names the fix.
       if (sourceImages.length === 0) throw new Error('edit_image requires a reference image')
       const workflow = selectWorkflowForRole(current(), 'image-to-image', args.workflow)
+      await comfyReadiness.ensureReady(exec.signal)
       const jobId = typeof exec.callId === 'string' && exec.callId.length > 0 ? progressJobIdForCall(exec.callId) : undefined
       if (jobId !== undefined) comfyProgress.ensure(jobId, { baseURL: active.baseURL, headers: active.headers, workflowJson: workflow.json })
       let generated: Awaited<ReturnType<typeof editComfyUIImage>>
@@ -487,7 +654,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentResult: (_args, result) => imagePresentation(result),
   }))
 
-  ctx.tools.register(defineTool({
+  registerDeferred(defineTool({
     name: IMAGE_TOOL_NAMES.listWorkflows,
     description: 'List the configured ComfyUI workflows: each one\'s role (text-to-image or image-to-image), which parameters a call may set (width, height, steps, cfg), the size it bakes when fixed, and which one each role picks by default. Call it when the user asks for a particular look, speed or task (a cutout, a background removal, a specific size) so the workflow argument names one deliberately instead of inheriting whatever was active.',
     parameters: {},
@@ -523,7 +690,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   }))
 
   // Search finds a URL, this turns it into a file edit_image can consume.
-  ctx.tools.register(defineTool({
+  registerDeferred(defineTool({
     name: IMAGE_TOOL_NAMES.importReference,
     description: 'Download one reference image from a public http(s) URL into the session workspace so edit_image can use it as a source. Use it after web_search/web_fetch when the request names something real or specific - a product, a landmark, a vehicle, a uniform, a brand logo, a public figure - where a photo of the actual subject beats any description. It checks the URL returns a real PNG, JPEG or WebP (result pages and HTML error bodies are refused with the declared content type), refuses private or loopback addresses, and caps the download. It generates nothing: the reply is the workspace path to pass as edit_image source_path. Prefer official or press pages, import at most three references, and tell the user where each came from.',
     parameters: {
@@ -562,7 +729,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  registerDeferred(defineTool({
     name: IMAGE_TOOL_NAMES.findInspiration,
     description: 'Search the bundled inspiration libraries for ready-made image prompts: the handdraw-style cookbook (style, layout, and theme-color sections) plus the awesome-gpt-image-2 example set. Use before generate_image whenever the user wants a specific art style, layout template, or theme color, mentions a numbered style like "style #123", or asks for reference/example prompts. Each hit carries a full prompt reusable with generate_image; handdraw style prompts contain a TOPIC placeholder to replace with the user\'s subject, and may be combined with a layout and a theme-color prompt.',
     parameters: {
@@ -599,6 +766,53 @@ export function apply(ctx: Context, config: Config = {}): void {
       return { total, hits: hits.map(({ sourceId, id, title, category, prompt }) => ({ sourceId, id, title, category, prompt })) }
     },
   }))
+
+  // Including the registry after its definitions exist lets a name conflict
+  // fail at plugin load, and makes the deferred tools inherited so preset
+  // allow masks still apply to them.
+  ctx.effect(() => ctx.tools.include(agentTools), 'dsh-image-gen: include deferred image tools')
+
+  // Activation paths, the same shape as the host's document tools: a
+  // successful image skill call, the /skill gesture, and a resumed session
+  // whose last request header declared any deferred image tool.
+  ctx.on('tools/result', (exec, result) => {
+    if (exec.agent === undefined || exec.name !== 'skill' || result.isError === true) return
+    const args: unknown = exec.arguments
+    if (typeof args === 'object' && args !== null && 'name' in args) {
+      const name = (args as { name?: unknown }).name
+      if (typeof name === 'string' && IMAGE_ACTIVATION_SKILLS.includes(name)) {
+        try {
+          admitImageTools(exec.agent as unknown as ImageAgentKey, IMAGE_GATED_TOOL_NAMES, `skill:${name}`)
+        } catch (error) {
+          logError(`dsh-image-gen: could not admit image tools after skill ${name}: ${describeError(error)}`)
+        }
+      }
+    }
+  })
+  ctx.on('session/event', (session, event) => {
+    try {
+      const data = event as { type?: string; data?: { source?: { kind?: string; name?: string } } } | undefined
+      if (data?.type !== 'user/message' || data.data?.source?.kind !== 'skill-invocation') return
+      const name = data.data.source.name
+      if (typeof name !== 'string' || !IMAGE_ACTIVATION_SKILLS.includes(name)) return
+      const agent = agentsService()?.get?.((session as { id?: string }).id ?? '')
+      if (agent !== undefined && (agent as unknown as { session?: unknown }).session === session) {
+        admitImageTools(agent, IMAGE_GATED_TOOL_NAMES, `skill-invocation:${name}`)
+      }
+    } catch (error) {
+      logError(`dsh-image-gen: image skill trigger failed: ${describeError(error)}`)
+    }
+  })
+  ctx.on('agent/created', (payload) => {
+    const agent = (payload as { agent?: ImageAgentKey } | undefined)?.agent
+    restoreImageTools(agent, 'restore')
+  })
+  ctx.on('agent/disposed', (payload) => {
+    const agent = (payload as { agent?: ImageAgentKey } | undefined)?.agent
+    if (agent !== undefined) admittedTools.delete(agent as unknown as object)
+  })
+  for (const agent of agentsService()?.list?.() ?? []) restoreImageTools(agent, 'restore')
+
 }
 
 function imageOutput(verb: 'Generated' | 'Edited') {

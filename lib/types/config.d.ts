@@ -1,7 +1,7 @@
 /** User-facing configuration for the local ComfyUI image provider. */
 import z from '@deepseek-ai/schemastery';
-import { DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_TIMEOUT_MS, DEFAULT_COMFYUI_WORKFLOW_LABEL, IMAGE_PROVIDERS, activeComfyUIWorkflow, resolveComfyUIWorkflows, type ComfyUIWorkflowEntry, type ComfyUIWorkflowRole, type ImageProvider } from './shared.js';
-export { DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_TIMEOUT_MS, DEFAULT_COMFYUI_WORKFLOW_LABEL, IMAGE_PROVIDERS, activeComfyUIWorkflow, resolveComfyUIWorkflows, type ComfyUIWorkflowEntry, type ImageProvider, };
+import { DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_START_TIMEOUT_MS, DEFAULT_COMFYUI_TIMEOUT_MS, DEFAULT_COMFYUI_WORKFLOW_LABEL, IMAGE_PROVIDERS, activeComfyUIWorkflow, resolveComfyUIWorkflows, type ComfyUIWorkflowEntry, type ComfyUIWorkflowRole, type ImageProvider } from './shared.js';
+export { DEFAULT_COMFYUI_BASE_URL, DEFAULT_COMFYUI_EXTRA_ARGS, DEFAULT_COMFYUI_PYTHON_EXE, DEFAULT_COMFYUI_SERVER_DIR, DEFAULT_COMFYUI_START_TIMEOUT_MS, DEFAULT_COMFYUI_TIMEOUT_MS, DEFAULT_COMFYUI_WORKFLOW_LABEL, IMAGE_PROVIDERS, activeComfyUIWorkflow, resolveComfyUIWorkflows, type ComfyUIWorkflowEntry, type ImageProvider, };
 /** Default workspace subfolder that receives generated image files. */
 export declare const DEFAULT_WORKSPACE_FOLDER = "dsh-arya-image-gen";
 /** Bundle configuration from the profile patch and the Web settings page. */
@@ -32,6 +32,10 @@ export interface Config {
     comfyuiExtraArgs?: string;
     /** Launch the ComfyUI server automatically when the plugin boots and it is down. */
     comfyuiAutoStart?: boolean;
+    /** Start a down local ComfyUI server on the first generate/edit call (single-flight, bounded). */
+    comfyuiStartOnUse?: boolean;
+    /** Bound, in milliseconds, on waiting for an on-use ComfyUI start. */
+    comfyuiStartTimeoutMs?: number;
     /** How Start/Stop reach this machine's ComfyUI. */
     comfyuiLaunchMode?: 'auto' | 'scheduled-task' | 'process';
     /** Task Scheduler task the plugin runs and ends when using the scheduled-task launch. */

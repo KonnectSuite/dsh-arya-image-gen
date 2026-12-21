@@ -187,19 +187,23 @@ describe('inspiration HTTP route', () => {
 
   it('does not write in-flight images to disk cache if /cache/clear was called before completion', async () => {
     let resolveSlowFetch: ((res: Response) => void) | undefined
+    let markSlowFetchStarted: (() => void) | undefined
+    const slowFetchStarted = new Promise<void>(resolve => { markSlowFetchStarted = resolve })
     const dummyImage = new Uint8Array(128).fill(42)
     const upstream = vi.fn<typeof fetch>(async () => new Promise<Response>(resolve => {
       resolveSlowFetch = () => resolve(new Response(dummyImage, {
         status: 200,
         headers: { 'content-type': 'image/jpeg', 'content-length': '128' },
       }))
+      markSlowFetchStarted?.()
     }))
     const url = await start(upstream)
     const item = BUNDLED_INSPIRATION_CATALOG.sources[0]!.cases[0]!
 
-    // Start slow in-flight fetch
+    // Start the slow in-flight fetch and wait until the route has actually
+    // reached the upstream mock, instead of assuming a fixed delay is enough.
     const slowReq = fetch(`${url}/image/awesome-gpt-image-2/${item.id}`, { headers: { origin: url } })
-    await new Promise(r => setTimeout(r, 20))
+    await slowFetchStarted
 
     // User triggers clear cache while request is in flight
     await fetch(`${url}/cache/clear`, { method: 'POST', headers: { origin: url } })

@@ -109,9 +109,12 @@ function text(node) {
 }
 async function waitFor(check) {
   const deadline = Date.now() + 10_000
+  // Poll the real condition instead of sleeping for a fixed settle time: each
+  // pass yields to pending host I/O (settings writes) and lets React commit any
+  // snapshot that arrived, and the loop ends only when the condition holds.
   while (!check()) {
     assert.ok(Date.now() < deadline, 'The actual card did not settle')
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
   }
 }
 function health(ctx) {
@@ -143,15 +146,28 @@ async function card(ctx) {
   }
   let snapshot = read()
   const listeners = new Set()
+  const publish = () => {
+    snapshot = read()
+    for (const listener of listeners) listener()
+  }
+  // The browser's settings form controller queues writes and publishes the
+  // view each accepted write answers with. Mirror that here so the card sees
+  // host snapshots in write order instead of racing overlapping mutations.
+  let writes = Promise.resolve()
+  const mutateHost = async op => {
+    await ctx.settings.mutate('image-gen', [op])
+    publish()
+  }
+  /** Another settings surface writing the host while this card is open. */
+  const hostWrite = (field, value) => mutateHost({ op: 'set', path: [field], value })
   const props = {
     scope: {
       getSnapshot: () => snapshot,
       subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
-      set: async (field, value) => {
-        await ctx.settings.mutate('image-gen', [{ op: 'set', path: [field], value }])
-        snapshot = read()
-        for (const listener of listeners) listener()
-        return true
+      set: (field, value) => {
+        const run = writes.then(() => mutateHost({ op: 'set', path: [field], value })).then(() => true)
+        writes = run.then(() => {}, () => {})
+        return run
       },
     },
     credentials: { describe: async () => ({ ok: true, value: {} }), set: async () => { throw new Error('This test must not save credentials') } },
@@ -183,7 +199,7 @@ async function card(ctx) {
   const errors = () => renderer.root.findAll(node => String(node.props?.className ?? '').includes('dsh-ig-status-error'))
   const body = () => text(renderer.root.findAll(node => node.props?.className === 'dsh-ig-body')[0])
   const close = async () => { await act(async () => { renderer.unmount() }); renderers.delete(renderer) }
-  return { renderer, saved, field, checkbox, edit, toggle, blur, click, errors, body, close }
+  return { renderer, saved, hostWrite, field, checkbox, edit, toggle, blur, click, errors, body, close }
 }
 
 let ctx
@@ -221,6 +237,16 @@ try {
     console.log('PASS: installed bundle + published schemastery 3.18.2 reports the failure in the card and writes nothing')
     await form.close()
   } else {
+    // A snapshot that lands while a field is being edited (an earlier save, or
+    // another settings surface) must never wipe the typed text.
+    const drafted = form.field('Request headers')
+    await form.edit(drafted, '{"X-Test": "draft"}')
+    await act(async () => { await form.hostWrite('comfyuiTimeoutMs', 60_000) })
+    assert.equal(form.field('Request headers').props.value, '{"X-Test": "draft"}', 'A host snapshot must not wipe an unsaved edit')
+    assert.equal(form.field('Generation timeout').props.value, 60, 'A field with no unsaved edit still follows the host')
+    await form.edit(form.field('Request headers'), '')
+    await form.blur(form.field('Request headers'))
+
     // Every text field commits on blur through a fire-and-forget write, so each
     // assertion waits for the host write to land instead of assuming it.
     const endpoint = form.field('Endpoint')

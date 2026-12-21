@@ -81,6 +81,7 @@ import {
   type GenerationActivity,
 } from './generation-activity.js'
 import { writeSetting } from './settings-write.js'
+import { useHostDraft, useHostRecordDraft } from './settings-draft.js'
 
 /** Build timestamp injected by tsdown at bundle time. */
 declare const __CANVAS_BUILD_TS__: string
@@ -980,6 +981,14 @@ interface ImageSettings {
   workspaceFolder?: string
 }
 
+/** Compare workflow lists by content: the host rebuilds the array on every render. */
+function sameWorkflowList(a: readonly ComfyUIWorkflowEntry[], b: readonly ComfyUIWorkflowEntry[]): boolean {
+  return a.length === b.length && a.every((entry, index) => {
+    const other = b[index]
+    return other !== undefined && entry.name === other.name && entry.json === other.json && entry.presetPrompt === other.presetPrompt && entry.role === other.role
+  })
+}
+
 /** Mount the settings card, generated-image card, and native conversation gallery view. */
 export function ImageGenerationSettingsCard(props: SettingsCardProps): JSX.Element {
   const { scope } = props
@@ -988,66 +997,78 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps): JSX.Eleme
   const writable = snapshot.writable !== false
   const disabled = !writable
 
+  // Host-derived values. Every local draft follows these unless the user has
+  // typed something (see useHostDraft): a snapshot that lands mid-edit — from
+  // an earlier save or another settings surface — moves the baseline but
+  // never wipes the field being typed in.
+  const hostEndpoint = value?.comfyuiBaseURL ?? DEFAULT_COMFYUI_BASE_URL
+  const hostTimeoutMs = value?.comfyuiTimeoutMs ?? DEFAULT_COMFYUI_TIMEOUT_MS
+  const hostTimeoutSeconds = Math.max(1, Math.round(hostTimeoutMs / 1000))
+  const hostHeadersJson = value?.comfyuiHeadersJson ?? ''
+  const hostPythonExe = value?.comfyuiPythonExe ?? DEFAULT_COMFYUI_PYTHON_EXE
+  const hostServerDir = value?.comfyuiServerDir ?? DEFAULT_COMFYUI_SERVER_DIR
+  const hostExtraArgs = value?.comfyuiExtraArgs ?? DEFAULT_COMFYUI_EXTRA_ARGS
+  const hostAutoStart = value?.comfyuiAutoStart === true
+  const hostLaunchMode = value?.comfyuiLaunchMode ?? 'auto'
+  const hostTaskName = value?.comfyuiScheduledTaskName ?? DEFAULT_COMFYUI_TASK_NAME
+  const hostSaveToWorkspace = value?.saveToWorkspace !== false
+  const hostWorkspaceFolder = value?.workspaceFolder ?? 'dsh-arya-image-gen'
+  const hostWorkflows = resolveComfyUIWorkflows(value ?? {})
+  const hostPresets = Object.fromEntries(hostWorkflows.map(entry => [entry.name, entry.presetPrompt ?? '']))
+  const hostActiveWorkflow = value?.comfyuiActiveTextWorkflow || (activeComfyUIWorkflow(value ?? {})?.name ?? '')
+  const hostEditActiveWorkflow = value?.comfyuiActiveEditWorkflow ?? ''
+
   // Local editable copies; committed on blur or an explicit button.
-  const [endpoint, setEndpoint] = useState('')
-  const [timeoutSeconds, setTimeoutSeconds] = useState(300)
-  const [headersJson, setHeadersJson] = useState('')
-  const [pythonExe, setPythonExe] = useState('')
-  const [serverDir, setServerDir] = useState('')
-  const [extraArgs, setExtraArgs] = useState('')
-  const [autoStart, setAutoStart] = useState(false)
-  const [launchMode, setLaunchMode] = useState<'auto' | 'scheduled-task' | 'process'>('auto')
-  const [taskName, setTaskName] = useState(DEFAULT_COMFYUI_TASK_NAME)
-  const [saveToWorkspace, setSaveToWorkspace] = useState(true)
-  const [workspaceFolder, setWorkspaceFolder] = useState('dsh-arya-image-gen')
-  const [presets, setPresets] = useState<Record<string, string>>({})
-  const [activeWorkflow, setActiveWorkflow] = useState('')
-  const [editActiveWorkflow, setEditActiveWorkflow] = useState('')
+  const [endpoint, setEndpoint] = useHostDraft(hostEndpoint)
+  const [timeoutSeconds, setTimeoutSeconds] = useHostDraft(hostTimeoutSeconds)
+  const [headersJson, setHeadersJson] = useHostDraft(hostHeadersJson)
+  const [pythonExe, setPythonExe] = useHostDraft(hostPythonExe)
+  const [serverDir, setServerDir] = useHostDraft(hostServerDir)
+  const [extraArgs, setExtraArgs] = useHostDraft(hostExtraArgs)
+  const [autoStart, setAutoStart] = useHostDraft(hostAutoStart)
+  const [launchMode, setLaunchMode] = useHostDraft(hostLaunchMode)
+  const [taskName, setTaskName] = useHostDraft(hostTaskName)
+  const [saveToWorkspace, setSaveToWorkspace] = useHostDraft(hostSaveToWorkspace)
+  const [workspaceFolder, setWorkspaceFolder] = useHostDraft(hostWorkspaceFolder)
+  const [presets, setPresets] = useHostRecordDraft(hostPresets)
+  const [activeWorkflow, setActiveWorkflow] = useHostDraft(hostActiveWorkflow)
+  const [editActiveWorkflow, setEditActiveWorkflow] = useHostDraft(hostEditActiveWorkflow)
   const [importSummary, setImportSummary] = useState<{ name: string; role: ComfyUIWorkflowRole; chips: string[]; warning?: string } | null>(null)
   const [checking, setChecking] = useState(false)
-  const [workflows, setWorkflows] = useState<ComfyUIWorkflowEntry[]>([])
+  const [workflows, setWorkflows] = useHostDraft<ComfyUIWorkflowEntry[]>(hostWorkflows, sameWorkflowList)
   const [status, setStatus] = useState<ComfyUIServerStatus | null>(null)
   const [serverBusy, setServerBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [messageIsError, setMessageIsError] = useState(false)
   const [importing, setImporting] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  /** Newest value asked of the host per field: a queued write must not be sent twice. */
+  const pendingWrites = useRef(new Map<string, unknown>())
 
-  useEffect(() => {
-    setEndpoint(value?.comfyuiBaseURL ?? DEFAULT_COMFYUI_BASE_URL)
-    setTimeoutSeconds(Math.max(1, Math.round((value?.comfyuiTimeoutMs ?? DEFAULT_COMFYUI_TIMEOUT_MS) / 1000)))
-    setHeadersJson(value?.comfyuiHeadersJson ?? '')
-    setPythonExe(value?.comfyuiPythonExe ?? DEFAULT_COMFYUI_PYTHON_EXE)
-    setServerDir(value?.comfyuiServerDir ?? DEFAULT_COMFYUI_SERVER_DIR)
-    setExtraArgs(value?.comfyuiExtraArgs ?? DEFAULT_COMFYUI_EXTRA_ARGS)
-    setAutoStart(value?.comfyuiAutoStart === true)
-    setLaunchMode(value?.comfyuiLaunchMode ?? 'auto')
-    setTaskName(value?.comfyuiScheduledTaskName ?? DEFAULT_COMFYUI_TASK_NAME)
-    setSaveToWorkspace(value?.saveToWorkspace !== false)
-    setWorkspaceFolder(value?.workspaceFolder ?? 'dsh-arya-image-gen')
-    const entries = resolveComfyUIWorkflows(value ?? {})
-    setWorkflows(entries)
-    setPresets(Object.fromEntries(entries.map(entry => [entry.name, entry.presetPrompt ?? ''])))
-    setActiveWorkflow(value?.comfyuiActiveTextWorkflow || (activeComfyUIWorkflow(value ?? {})?.name ?? ''))
-    setEditActiveWorkflow(value?.comfyuiActiveEditWorkflow ?? '')
-  }, [value?.comfyuiBaseURL, value?.comfyuiActiveWorkflow, value?.comfyuiWorkflows, value?.comfyuiWorkflowJson, value?.comfyuiTimeoutMs, value?.comfyuiHeadersJson, value?.comfyuiPythonExe, value?.comfyuiServerDir, value?.comfyuiExtraArgs, value?.comfyuiAutoStart, value?.saveToWorkspace, value?.workspaceFolder, value?.comfyuiActiveTextWorkflow, value?.comfyuiActiveEditWorkflow])
-
-  /** Persist one field; a failed write rolls the local copy back on the next snapshot. */
+  /** Persist one field; a failed write keeps the typed draft visible for a retry. */
   const save = async (field: string, next: unknown): Promise<void> => {
     setMessage('')
+    pendingWrites.current.set(field, next)
     try {
       await writeSetting(scope, field, next, 'Setting was not saved. Please try again')
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : String(cause))
       setMessageIsError(true)
+    } finally {
+      if (pendingWrites.current.get(field) === next) pendingWrites.current.delete(field)
     }
+  }
+
+  /** What the host holds for a field, or the newer value already on its way there. */
+  function knownValue<T>(field: string, hostValue: T): T {
+    return pendingWrites.current.has(field) ? pendingWrites.current.get(field) as T : hostValue
   }
 
   /** Commit the ComfyUI fields that are edited as free text. */
   const commitServerFields = (): void => {
-    if (endpoint.trim() !== (value?.comfyuiBaseURL ?? DEFAULT_COMFYUI_BASE_URL)) void save('comfyuiBaseURL', endpoint.trim())
+    if (endpoint.trim() !== knownValue('comfyuiBaseURL', hostEndpoint)) void save('comfyuiBaseURL', endpoint.trim())
     const nextTimeout = Math.max(1, Math.min(3_600, Math.round(timeoutSeconds))) * 1000
-    if (nextTimeout !== (value?.comfyuiTimeoutMs ?? DEFAULT_COMFYUI_TIMEOUT_MS)) void save('comfyuiTimeoutMs', nextTimeout)
+    if (nextTimeout !== knownValue('comfyuiTimeoutMs', hostTimeoutMs)) void save('comfyuiTimeoutMs', nextTimeout)
     try {
       parseComfyUIHeaders(headersJson)
     } catch (cause) {
@@ -1055,12 +1076,12 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps): JSX.Eleme
       setMessageIsError(true)
       return
     }
-    if (headersJson.trim() !== (value?.comfyuiHeadersJson ?? '')) void save('comfyuiHeadersJson', headersJson.trim())
-    if (pythonExe.trim() !== (value?.comfyuiPythonExe ?? DEFAULT_COMFYUI_PYTHON_EXE)) void save('comfyuiPythonExe', pythonExe.trim())
-    if (serverDir.trim() !== (value?.comfyuiServerDir ?? DEFAULT_COMFYUI_SERVER_DIR)) void save('comfyuiServerDir', serverDir.trim())
-    if (extraArgs.trim() !== (value?.comfyuiExtraArgs ?? DEFAULT_COMFYUI_EXTRA_ARGS)) void save('comfyuiExtraArgs', extraArgs.trim())
-    if (launchMode !== (value?.comfyuiLaunchMode ?? 'auto')) void save('comfyuiLaunchMode', launchMode)
-    if (taskName.trim() !== (value?.comfyuiScheduledTaskName ?? DEFAULT_COMFYUI_TASK_NAME)) void save('comfyuiScheduledTaskName', taskName.trim())
+    if (headersJson.trim() !== knownValue('comfyuiHeadersJson', hostHeadersJson)) void save('comfyuiHeadersJson', headersJson.trim())
+    if (pythonExe.trim() !== knownValue('comfyuiPythonExe', hostPythonExe)) void save('comfyuiPythonExe', pythonExe.trim())
+    if (serverDir.trim() !== knownValue('comfyuiServerDir', hostServerDir)) void save('comfyuiServerDir', serverDir.trim())
+    if (extraArgs.trim() !== knownValue('comfyuiExtraArgs', hostExtraArgs)) void save('comfyuiExtraArgs', extraArgs.trim())
+    if (launchMode !== knownValue('comfyuiLaunchMode', hostLaunchMode)) void save('comfyuiLaunchMode', launchMode)
+    if (taskName.trim() !== knownValue('comfyuiScheduledTaskName', hostTaskName)) void save('comfyuiScheduledTaskName', taskName.trim())
   }
 
   /** Load the live server status; called on mount, after an action, and on demand. */
@@ -1405,7 +1426,7 @@ export function ImageGenerationSettingsCard(props: SettingsCardProps): JSX.Eleme
           </label>
           {saveToWorkspace ? <label className="dsh-ig-field">
             <span className="dsh-ig-label">Workspace folder</span>
-            <input className="dsh-ig-input" value={workspaceFolder} onChange={event => setWorkspaceFolder(event.target.value)} onBlur={() => { const next = workspaceFolder.trim(); if (next !== (value?.workspaceFolder ?? 'dsh-arya-image-gen')) void save('workspaceFolder', next) }} onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} placeholder="dsh-arya-image-gen" disabled={disabled} />
+            <input className="dsh-ig-input" value={workspaceFolder} onChange={event => setWorkspaceFolder(event.target.value)} onBlur={() => { const next = workspaceFolder.trim(); if (next !== knownValue('workspaceFolder', hostWorkspaceFolder)) void save('workspaceFolder', next) }} onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }} placeholder="dsh-arya-image-gen" disabled={disabled} />
           </label> : null}
         </div>
 
